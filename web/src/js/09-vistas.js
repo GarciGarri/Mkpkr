@@ -98,6 +98,7 @@ function renderPresupuesto(){
   if(document.activeElement!==$('#memo')) $('#memo').value=S.memo||'';
 }
 function renderProjects(){
+  backupNote();
   const q=($('#p-search').value||'').toLowerCase();
   const list=listProjects().filter(p=>!q||(p.name+' '+p.client).toLowerCase().includes(q));
   $('#p-table').innerHTML=list.map(p=>`<tr data-p="${esc(p.id)}"${p.id===S.id?' class="current"':''}><td><span class="plist-name">${esc(p.name)}</span>${p.example?' <span class="tag muted">ejemplo</span>':''}${p.id===S.id?' <span class="tag">abierto</span>':''}</td><td>${esc(p.client||'—')}</td><td class="num">${p.updated?new Date(p.updated).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):''}</td><td class="r num">${Number.isFinite(p.total)?eur(p.total):'—'}</td><td><div class="plist-actions"><button class="btn sm" data-act="open">Abrir</button><button class="btn sm ghost" data-act="dup">Duplicar</button><button class="btn sm ghost danger" data-act="del">Borrar</button></div></td></tr>`).join('')

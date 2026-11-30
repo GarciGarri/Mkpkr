@@ -42,7 +42,8 @@
       <div class="panel-head"><h2>Proyectos</h2>
         <div class="row"><button class="btn primary" id="p-new">Proyecto nuevo</button><button class="btn" id="p-example">Abrir un ejemplo</button></div>
       </div>
-      <p class="hint">Los proyectos se guardan en este navegador. Para pasarlos a otro equipo o hacer copia, usa «Exportar paquete» (incluye el proyecto) y «Abrir archivo».</p>
+      <p class="hint">Los proyectos se guardan solo en este navegador. Haz una copia de seguridad de vez en cuando: guarda todos los proyectos, sus fotos y los datos de empresa en un archivo .zip que puedes restaurar aquí o en otro equipo.</p>
+      <div class="row"><button class="btn" id="bk-save">Hacer copia de seguridad</button><label class="btn" for="f-backup">Restaurar una copia</label><input id="f-backup" type="file" accept=".zip,application/zip" hidden><span class="small muted" id="backup-note" role="status"></span></div>
       <label class="f" style="max-width:340px">Buscar<input id="p-search" type="text" placeholder="Nombre o cliente"></label>
       <div class="tablewrap"><table><thead><tr><th>Proyecto</th><th>Cliente</th><th>Modificado</th><th class="r">Total</th><th><span class="sr">Acciones</span></th></tr></thead><tbody id="p-table"></tbody></table></div>
     </div>
