@@ -41,6 +41,10 @@ module.exports = async () => {
 
   // Visor 3D: arrastrar un mueble
   await h.go('render'); await h.page.waitForTimeout(600);
+  const iso = await h.page.evaluate(() => { const o = three.group.children.find(o => o.userData.drag && o.visible); const cv = three.r.domElement.getBoundingClientRect(); const v = o.getWorldPosition(new THREE.Vector3()).project(three.cam); return { x: cv.left + (v.x + 1) / 2 * cv.width, y: cv.top + (1 - v.y) / 2 * cv.height, key: S.modules.map(m => m.wall + ':' + m.x).join() }; });
+  await h.page.mouse.move(iso.x, iso.y); await h.page.mouse.down(); await h.page.mouse.move(iso.x + 60, iso.y, { steps: 6 }); await h.page.mouse.up(); await h.page.waitForTimeout(200);
+  check('en la vista general del render no se mueve nada', await h.page.evaluate(k => S.modules.map(m => m.wall + ':' + m.x).join() === k, iso.key));
+  await h.page.click('#r-front'); await h.page.waitForTimeout(300);
   const r = await h.page.evaluate(() => {
     const objs = three.group.children.filter(o => o.userData.drag && o.userData.drag.startsWith('m:') && o.visible);
     const cv = three.r.domElement.getBoundingClientRect();
