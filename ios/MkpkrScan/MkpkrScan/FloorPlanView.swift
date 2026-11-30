@@ -37,7 +37,7 @@ struct FloorPlanView: View {
     /// Toque sobre la planta, en metros del escaneo.
     var onTap: ((SIMD2<Float>) -> Void)?
 
-    private var pad: Float { showLabels ? 0.6 : 0.15 }
+    private var pad: Float { showLabels ? 0.8 : 0.15 }
 
     var body: some View {
         GeometryReader { geo in
@@ -121,14 +121,52 @@ struct FloorPlanView: View {
         if showLabels {
             let centre = corners.isEmpty ? map.mn : corners.reduce(SIMD2<Float>(0, 0), +) / Float(corners.count)
             for (i, wall) in summary.walls.enumerated() {
-                var dir = wall.mid - centre
-                let l = simd_length(dir)
-                dir = l > 0 ? dir / l : .zero
-                let label = "\(RoomSummary.letter(i)) · \(Int((wall.length * 100).rounded()))"
-                ctx.draw(
-                    Text(label).font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundColor(Theme.dim),
-                    at: P(wall.mid + dir * 0.32)
-                )
+                let (s0, s1) = summary.wallSegment(i)
+                let ab = s1 - s0
+                let len = simd_length(ab)
+                guard len > 0.01 else { continue }
+                let d = ab / len
+                var n = SIMD2<Float>(-d.y, d.x)
+                if simd_dot(n, (s0 + s1) / 2 - centre) < 0 { n = -n }
+                // texto alineado con la pared, siempre legible
+                let p0 = P(s0), p1 = P(s1)
+                var ang = atan2(Double(p1.y - p0.y), Double(p1.x - p0.x))
+                if ang > .pi / 2 { ang -= .pi } else if ang <= -.pi / 2 { ang += .pi }
+                func label(_ s: String, at p: SIMD2<Float>, size: CGFloat, weight: Font.Weight) {
+                    var c = ctx
+                    let q = P(p)
+                    c.translateBy(x: q.x, y: q.y)
+                    c.rotate(by: .radians(ang))
+                    c.draw(Text(s).font(.system(size: size, weight: weight, design: .monospaced)).foregroundColor(Theme.dim), at: .zero)
+                }
+                // cadena de cotas: de esquina a hueco, ancho del hueco y resto
+                if !summary.isOpen(i) {
+                    var cuts: [Float] = [0, len]
+                    for o in summary.openings {
+                        guard let sp = summary.span(of: o), sp.wall == i else { continue }
+                        cuts.append(sp.from)
+                        cuts.append(sp.to)
+                    }
+                    cuts.sort()
+                    var marks: [Float] = []
+                    for c in cuts where marks.last.map({ c - $0 > 0.03 }) ?? true { marks.append(c) }
+                    if marks.count > 2 {
+                        let off: Float = 0.2
+                        var line = Path()
+                        line.move(to: P(s0 + n * off))
+                        line.addLine(to: P(s1 + n * off))
+                        for m in marks {
+                            line.move(to: P(s0 + d * m + n * (off - 0.05)))
+                            line.addLine(to: P(s0 + d * m + n * (off + 0.05)))
+                        }
+                        ctx.stroke(line, with: .color(Theme.dim.opacity(0.7)), lineWidth: 0.8)
+                        for k in 1..<marks.count where marks[k] - marks[k - 1] >= 0.2 {
+                            let mid = (marks[k] + marks[k - 1]) / 2
+                            label("\(Int(((marks[k] - marks[k - 1]) * 100).rounded()))", at: s0 + d * mid + n * (off + 0.13), size: 8, weight: .regular)
+                        }
+                    }
+                }
+                label("\(RoomSummary.letter(i)) · \(Int((wall.length * 100).rounded()))", at: (s0 + s1) / 2 + n * 0.55, size: 11, weight: .semibold)
             }
         }
     }

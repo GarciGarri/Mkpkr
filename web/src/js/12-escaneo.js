@@ -125,7 +125,7 @@ async function applyRoomDraft(dr){
   const put=s=>{s.shape={...s.shape,type:'poly',pts:dr.pts,real:dr.real||{},open:dr.open||[]};if(dr.height>=200&&dr.height<=400)s.height=R(dr.height);if(dr.openings)s.openings=dr.openings;if(dr.services)s.services=dr.services;};
   if(mode==='new'){
     const s=blankState();s.project.name=dr.name||'';s.notes=dr.notes||'';put(s);s.openings=dr.openings||[];s.services=dr.services||[];
-    activate(s);geom();S.design.walls=defaultWalls(G.walls);S.modules=[];autoLayout();
+    activate(s);await media.load();geom();S.design.walls=defaultWalls(G.walls);S.modules=[];autoLayout();
   } else {
     touch();put(S);S.notes=(S.notes?S.notes+'\n':'')+(dr.notes||'');
     const before=S.modules.filter(m=>m.lock).length;fixRefs();autoLayout();
@@ -133,6 +133,10 @@ async function applyRoomDraft(dr){
     if(lost>0) setTimeout(()=>toast(`${lost} módulo${lost>1?'s':''} bloqueado${lost>1?'s':''} ya no cabía${lost>1?'n':''} y se ha${lost>1?'n':''} recolocado.`),400);
   }
   renderAll();
+  let nph=0;
+  for(const ph of dr.photos||[]){try{const bin=atob(ph.b64.replace(/\s+/g,''));const u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+    const url=URL.createObjectURL(new Blob([u8],{type:'image/jpeg'}));const img=await loadImg(url);URL.revokeObjectURL(url);await addFrame(await scaleToBlob(img,img.naturalWidth,img.naturalHeight),ph.label);nph++;}catch(e){}}
+  dr.photosAdded=nph;
   if(mode==='replace') toast('Estancia sustituida',{label:'Deshacer',run:undo});
   return true;
 }
@@ -146,13 +150,14 @@ function parseRoomPlan(j){
     const l=Math.hypot(t[0],t[2])||1;return {cx:t[12]*100,cy:t[13]*100,cz:t[14]*100,ux:t[0]/l,uz:t[2]/l,w:d[0]*100,h:d[1]*100,cat:el.category&&typeof el.category==='object'?Object.keys(el.category)[0]||'':''};};
   const W=room.walls.map(parse).filter(Boolean);
   if(W.length<2) throw new Error('El escaneo tiene menos de dos paredes válidas.');
-  const floorY=Math.min(...W.map(w=>w.cy-w.h/2)), height=R(Math.max(...W.map(w=>w.h)));
+  const floorY=Math.min(...W.map(w=>w.cy-w.h/2));let height=R(Math.max(...W.map(w=>w.h)));
   const mk=j.mkpkr&&typeof j.mkpkr==='object'?j.mkpkr:{};
   let pts=null,open=[],real={},contour=null;
   const pl=mk.planta;
   if(pl&&Array.isArray(pl.esquinas)&&pl.esquinas.length>=3&&pl.esquinas.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]))){
     const P=pl.esquinas.map(p=>({x:p[0]*100,y:p[1]*100}));
     if(polySimple(P)&&polyArea(P)>1.5e4){pts=P;
+      if(Number.isFinite(pl.altura_cm)&&pl.altura_cm>=180&&pl.altura_cm<=450)height=R(pl.altura_cm);
       open=(Array.isArray(pl.abiertas)?pl.abiertas:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<P.length);
       if(pl.paredes_reales&&typeof pl.paredes_reales==='object')for(const [k,v] of Object.entries(pl.paredes_reales)){const i=+k;if(Number.isInteger(i)&&i>=0&&i<P.length&&Number.isFinite(+v)&&+v>10)real[i]=r1(+v);}}
   }
@@ -162,7 +167,10 @@ function parseRoomPlan(j){
   const walls=P.map((a,i)=>{const b=P[(i+1)%P.length],dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;return {i,a,u:{x:dx/l,y:dy/l},len:l,open:open.includes(i)};});
   const proj=(x,z)=>{const p={x:x-mx,y:z-my};let best=null;for(const w of walls){if(w.open)continue;const t=clamp((p.x-w.a.x)*w.u.x+(p.y-w.a.y)*w.u.y,0,w.len);const d=Math.hypot(w.a.x+w.u.x*t-p.x,w.a.y+w.u.y*t-p.y);if(!best||d<best.d)best={d,wall:w.i,t};}return best;};
   const openings=[],services=[],found=[];
-  for(const [key,type] of [['doors','puerta'],['windows','ventana'],['openings','paso']]) for(const el of (Array.isArray(room[key])?room[key]:[])){const e=parse(el);if(!e)continue;const b=proj(e.cx,e.cz);if(!b||b.d>60)continue;
+  // Huecos ya resueltos en la app (con las correcciones hechas a mano): solo valen con su misma planta.
+  const hk=!contour&&Array.isArray(mk.huecos)?mk.huecos.filter(h=>h&&OPEN_T[h.tipo]&&Number.isInteger(h.pared)&&walls[h.pared]&&!walls[h.pared].open&&[h.x_cm,h.ancho_cm,h.alto_cm,h.antepecho_cm].every(Number.isFinite)).slice(0,40):null;
+  if(hk&&hk.length)for(const h of hk){const w=clamp(h.ancho_cm,10,1000);openings.push({id:uid(),type:h.tipo,wall:h.pared,x:r1(clamp(h.x_cm,0,Math.max(0,walls[h.pared].len-w))),w:r1(w),h:r1(clamp(h.alto_cm,10,400)),sill:r1(clamp(h.antepecho_cm,0,390))});}
+  else for(const [key,type] of [['doors','puerta'],['windows','ventana'],['openings','paso']]) for(const el of (Array.isArray(room[key])?room[key]:[])){const e=parse(el);if(!e)continue;const b=proj(e.cx,e.cz);if(!b||b.d>60)continue;
     openings.push({id:uid(),type,wall:b.wall,x:r1(clamp(b.t-e.w/2,0,Math.max(0,walls[b.wall].len-e.w))),w:r1(e.w),h:r1(e.h),sill:Math.max(0,r1(e.cy-e.h/2-floorY))});}
   const inst=(Array.isArray(mk.instalaciones)?mk.instalaciones:[]).filter(f=>f&&SERV_T[f.tipo]&&Number.isFinite(f.x)&&Number.isFinite(f.z));
   for(const f of inst){const b=proj(f.x*100,f.z*100);if(!b||b.d>80)continue;const s={id:uid(),type:f.tipo,wall:b.wall,x:r1(b.t)};if(Number.isFinite(f.altura_cm))s.h=R(clamp(f.altura_cm,0,400));services.push(s);}
@@ -174,12 +182,14 @@ function parseRoomPlan(j){
   const fecha=typeof mk.fecha==='string'&&!isNaN(Date.parse(mk.fecha))?' del '+new Date(mk.fecha).toLocaleDateString('es-ES'):'';
   const extra=[contour?.merged?`${contour.merged} tramo${contour.merged>1?'s':''} de pared unido${contour.merged>1?'s':''}`:'',contour?.dropped?`${contour.dropped} tabique${contour.dropped>1?'s':''} o tramo${contour.dropped>1?'s':''} suelto${contour.dropped>1?'s':''} fuera del contorno`:'',open.length?`${open.length} lado${open.length>1?'s':''} abierto${open.length>1?'s':''} (sin pared)`:''].filter(Boolean).join(', ');
   const notes=`Escaneo ${mk.formato==='mkpkr-scan'?'de Mkpkr Scan':'de RoomPlan'}${fecha}: ${P.length} paredes, ${openings.length} huecos${services.length?`, ${services.length} instalaciones`:''}${extra?' ('+extra+')':''}.`+(found.length?` Detectado: ${found.join(', ')}.`:'')+(med?`\nMedidas con la cinta AR:\n${med}`:'');
-  return {pts:P,open,real,height,openings,services,name:str(mk.nombre,120),notes,via:contour?'contorno':'app'};
+  // Fotos del escaneo (JPEG en base64): se añaden al proyecto para verlas y medir sobre ellas.
+  const photos=(Array.isArray(mk.fotos)?mk.fotos:[]).filter(f=>f&&typeof f.jpg_base64==='string'&&f.jpg_base64.length>200&&f.jpg_base64.length<6e6&&/^[A-Za-z0-9+/=\s]+$/.test(f.jpg_base64.slice(0,400))).slice(0,24).map(f=>({label:str(f.nombre,16)||'Foto',b64:f.jpg_base64}));
+  return {pts:P,open,real,height,openings,services,name:str(mk.nombre,120),notes,via:contour?'contorno':'app',photos};
 }
 async function importRoomPlan(j){
   const dr=parseRoomPlan(j);
   const ok=await applyRoomDraft(dr);
-  if(ok){toast(dr.open.length?'Escaneo importado. Tiene un lado abierto: revísalo en «Estancia».':'Escaneo importado');location.hash='#estancia';}
+  if(ok){const fx=dr.photosAdded?` con ${dr.photosAdded} foto${dr.photosAdded>1?'s':''}`:'';toast(dr.open.length?`Escaneo importado${fx}. Tiene un lado abierto: revísalo en «Estancia».`:`Escaneo importado${fx}`);location.hash='#estancia';}
   return ok;
 }
 

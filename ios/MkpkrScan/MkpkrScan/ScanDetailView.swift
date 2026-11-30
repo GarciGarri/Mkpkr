@@ -17,6 +17,16 @@ struct FixtureDraft: Identifiable {
     var heightCm: Double
 }
 
+/// Borrador de una puerta o ventana para corregir sus medidas a mano.
+struct OpeningDraft: Identifiable {
+    let id = UUID()
+    var index: Int
+    var kind: PlanOpening.Kind
+    var widthCm: Double
+    var heightCm: Double
+    var sillCm: Double
+}
+
 struct ScanDetailView: View {
     @EnvironmentObject private var store: ScanStore
     @Environment(\.dismiss) private var dismiss
@@ -34,6 +44,8 @@ struct ScanDetailView: View {
     @State private var errorText: String?
     @State private var hasKey = APIKeyStore.read() != nil
     @State private var confirmDetect = false
+    @State private var openingDraft: OpeningDraft?
+    @State private var sharePhotos = true
 
     var body: some View {
         if let s = store.scan(id) {
@@ -46,6 +58,8 @@ struct ScanDetailView: View {
     private func content(_ s: ScanRecord) -> some View {
         let sum = s.summary
         return List {
+            qualitySection(s)
+
             Section {
                 FloorPlanView(summary: sum, fixtures: s.fixtures) { p in
                     newFixture(at: p, in: s)
@@ -110,7 +124,24 @@ struct ScanDetailView: View {
             Section {
                 LabeledContent("Superficie", value: m2(sum.area))
                 LabeledContent("Perímetro", value: meters(sum.perimeter))
-                LabeledContent("Altura libre", value: cm(sum.height))
+                HStack {
+                    Text("Altura libre")
+                    Spacer()
+                    TextField("cm", text: Binding(
+                        get: { String(Int((sum.height * 100).rounded())) },
+                        set: { t in
+                            guard var r = store.scan(id), let v = Float(t.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)), v >= 180, v <= 450 else { return }
+                            r.summary.height = v / 100
+                            store.update(r)
+                        }
+                    ))
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 70)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Altura libre en centímetros")
+                    Text("cm").foregroundStyle(.secondary)
+                }
                 if let note = sum.contourNote {
                     Label(note + " Revisa la planta en Mkpkr Cocinas.", systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(.orange)
@@ -154,19 +185,7 @@ struct ScanDetailView: View {
                 Text("Escribe en «Láser» la medida real de cada pared (en cm, a la altura de la encimera). Viaja con el escaneo y Mkpkr Cocinas reajusta la planta con ella.")
             }
 
-            if !sum.openings.isEmpty {
-                Section("Puertas y ventanas") {
-                    ForEach(Array(sum.openings.enumerated()), id: \.offset) { _, o in
-                        let wall = sum.wallIndex(near: o.mid).map { " · pared \(RoomSummary.letter($0))" } ?? ""
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(o.kind.title + wall)
-                            Text("\(cm(o.width)) × \(cm(o.height))" + (o.kind == .ventana ? " · antepecho \(cm(o.sill))" : ""))
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
+            openingsSection(sum)
 
             if !sum.objects.isEmpty {
                 Section("Detectado en la cocina") {
@@ -215,8 +234,14 @@ struct ScanDetailView: View {
                 Button { exportScan(s) } label: {
                     Label("Enviar a Mkpkr Cocinas", systemImage: "square.and.arrow.up")
                 }
+                if s.frameCount > 0 {
+                    Toggle("Incluir las \(s.frameCount) fotos en el envío", isOn: $sharePhotos)
+                }
+                Button { exportReport(s) } label: {
+                    Label("Informe en PDF", systemImage: "doc.richtext")
+                }
             } footer: {
-                Text("Se comparte el JSON del escaneo con las instalaciones y medidas (ábrelo en Mkpkr Cocinas con «Abrir proyecto o escaneo»), el modelo USDZ y la planta en PNG.")
+                Text("«Enviar» comparte el JSON del escaneo con la planta, los huecos, las instalaciones, las medidas y las fotos (ábrelo en Mkpkr Cocinas con «Abrir archivo»), el modelo USDZ y la planta en PNG. El informe en PDF lleva el plano acotado y todas las medidas, para enviarlo desde la obra.")
             }
 
             if let errorText {
@@ -260,6 +285,9 @@ struct ScanDetailView: View {
         .sheet(item: $share) { bundle in
             ShareSheet(items: bundle.urls)
         }
+        .sheet(item: $openingDraft) { d in
+            OpeningEditor(draft: d) { saveOpening($0) }
+        }
         .sheet(item: $draft) { d in
             FixtureEditor(draft: d, summary: sum, onSave: { saveDraft($0) }, onDelete: { fid in
                 guard var r = store.scan(id) else { return }
@@ -281,6 +309,99 @@ struct ScanDetailView: View {
                 store.delete(id)
                 dismiss()
             }
+        }
+    }
+
+    /// Avisos de calidad del escaneo, o confirmación de que no hay nada que revisar.
+    @ViewBuilder
+    private func qualitySection(_ s: ScanRecord) -> some View {
+        let issues = s.summary.qualityIssues(wallPhotos: s.wallPhotos)
+        Section {
+            if issues.isEmpty {
+                Label("Planta cerrada y sin incidencias.", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(.green)
+            } else {
+                ForEach(issues, id: \.self) { t in
+                    Label(t, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            }
+        } header: {
+            Text("Calidad del escaneo")
+        } footer: {
+            if !issues.isEmpty {
+                Text("Si el aviso afecta a una pared donde irán muebles, lo más seguro es repetir el escaneo: vuelve a la lista y pulsa «Escanear cocina».")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func openingsSection(_ sum: RoomSummary) -> some View {
+        if !sum.openings.isEmpty {
+            Section {
+                ForEach(Array(sum.openings.enumerated()), id: \.offset) { i, o in
+                    Button {
+                        openingDraft = OpeningDraft(index: i, kind: o.kind, widthCm: Double((o.width * 100).rounded()), heightCm: Double((o.height * 100).rounded()), sillCm: Double((o.sill * 100).rounded()))
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(o.kind.title)
+                            Text("\(cm(o.width)) × \(cm(o.height))" + (o.kind == .ventana ? " · antepecho \(cm(o.sill))" : ""))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text(sum.describe(o))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+            } header: {
+                Text("Puertas y ventanas")
+            } footer: {
+                Text("Toca una para corregir a mano su ancho, su alto o el antepecho.")
+            }
+        }
+    }
+
+    private func saveOpening(_ d: OpeningDraft) {
+        guard var r = store.scan(id), r.summary.openings.indices.contains(d.index) else { return }
+        var o = r.summary.openings[d.index]
+        o.kind = d.kind
+        o.height = Float(max(10, min(400, d.heightCm)) / 100)
+        o.sill = Float(max(0, min(390, d.sillCm)) / 100)
+        let w = Float(max(10, min(1000, d.widthCm)) / 100)
+        let mid = o.mid
+        let len = simd_distance(o.a, o.b)
+        let dir = len > 0 ? (o.b - o.a) / len : SIMD2<Float>(1, 0)
+        o.a = mid - dir * (w / 2)
+        o.b = mid + dir * (w / 2)
+        r.summary.openings[d.index] = o
+        store.update(r)
+    }
+
+    @MainActor
+    private func planImage(_ s: ScanRecord) -> UIImage? {
+        let renderer = ImageRenderer(
+            content: FloorPlanView(summary: s.summary, fixtures: s.fixtures)
+                .frame(width: 1000, height: 1000)
+                .background(Color.white)
+                .environment(\.colorScheme, .light)
+        )
+        renderer.scale = 2
+        return renderer.uiImage
+    }
+
+    @MainActor
+    private func exportReport(_ s: ScanRecord) {
+        let pdf = ReportPDF.make(s, plan: planImage(s))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(ScanStore.safeName(s.name))-informe.pdf")
+        do {
+            try pdf.write(to: url)
+            share = ShareBundle(urls: [url])
+            errorText = nil
+        } catch {
+            errorText = "No se ha podido crear el informe: \(error.localizedDescription)"
         }
     }
 
@@ -329,19 +450,58 @@ struct ScanDetailView: View {
 
     @MainActor
     private func exportScan(_ s: ScanRecord) {
-        let renderer = ImageRenderer(
-            content: FloorPlanView(summary: s.summary, fixtures: s.fixtures)
-                .frame(width: 1000, height: 1000)
-                .background(Color.white)
-                .environment(\.colorScheme, .light)
-        )
-        renderer.scale = 2
-        let png = renderer.uiImage?.pngData()
+        let png = planImage(s)?.pngData()
         do {
-            share = ShareBundle(urls: try store.exportFiles(s, planPNG: png))
+            share = ShareBundle(urls: try store.exportFiles(s, planPNG: png, includePhotos: sharePhotos))
             errorText = nil
         } catch {
             errorText = "No se ha podido preparar el envío: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// Editor de una puerta o ventana: tipo, ancho, alto y antepecho.
+struct OpeningEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var draft: OpeningDraft
+    var onSave: (OpeningDraft) -> Void
+
+    private func field(_ title: String, _ value: Binding<Double>) -> some View {
+        LabeledContent(title) {
+            TextField("cm", value: value, format: .number)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 90)
+            Text("cm").foregroundStyle(.secondary)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Tipo", selection: $draft.kind) {
+                    Text("Puerta").tag(PlanOpening.Kind.puerta)
+                    Text("Ventana").tag(PlanOpening.Kind.ventana)
+                    Text("Hueco de paso").tag(PlanOpening.Kind.hueco)
+                }
+                Section {
+                    field("Ancho", $draft.widthCm)
+                    field("Alto", $draft.heightCm)
+                    field("Antepecho (del suelo al hueco)", $draft.sillCm)
+                } footer: {
+                    Text("El hueco se mantiene centrado donde lo vio el escáner; aquí corriges sus medidas con la cinta o el láser. Viajan con el escaneo a Mkpkr Cocinas.")
+                }
+            }
+            .navigationTitle("Puerta o ventana")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") { onSave(draft); dismiss() }
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+            }
         }
     }
 }

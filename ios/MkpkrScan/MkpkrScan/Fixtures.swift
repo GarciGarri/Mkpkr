@@ -204,6 +204,58 @@ extension RoomSummary {
         return SIMD3<Float>(p.x, floorLevel + height, p.y)
     }
 
+    /// Pared de un hueco y su tramo a lo largo de ella, medido desde la esquina inicial (metros).
+    func span(of o: PlanOpening) -> (wall: Int, from: Float, to: Float)? {
+        guard let i = wallIndex(near: o.mid) else { return nil }
+        let (s0, s1) = wallSegment(i)
+        let ab = s1 - s0
+        let len = simd_length(ab)
+        guard len > 0.01 else { return nil }
+        let d = ab / len
+        let ta = simd_dot(o.a - s0, d), tb = simd_dot(o.b - s0, d)
+        return (i, max(0, min(ta, tb)), min(len, max(ta, tb)))
+    }
+
+    func describe(_ o: PlanOpening) -> String {
+        guard let sp = span(of: o) else { return "" }
+        return "Pared \(RoomSummary.letter(sp.wall)) · a \(cm(sp.from)) de la esquina \(startCornerName(sp.wall))"
+    }
+
+    /// Cosas que conviene revisar antes de dar el escaneo por bueno. Vacío si no hay nada que avisar.
+    func qualityIssues(wallPhotos: [Int]?) -> [String] {
+        var out: [String] = []
+        if contourNote != nil {
+            out.append("La planta no se ha podido cerrar con seguridad. Repite el escaneo recorriendo todas las esquinas, o corrige la planta en Mkpkr Cocinas.")
+        }
+        if walls.count < 3 {
+            out.append("Solo se han detectado \(walls.count) paredes. Repite el escaneo apuntando a todas las paredes de suelo a techo.")
+        }
+        let open = (openWalls ?? []).filter { walls.indices.contains($0) }
+        if !open.isEmpty {
+            out.append("Lado abierto en \(open.map { RoomSummary.letter($0) }.joined(separator: ", ")): confirma que ahí no hay pared. Si la hay, no se vio bien: vuelve a escanear ese lado.")
+        }
+        if (droppedSegments ?? 0) > 0 {
+            out.append("Se han apartado \(droppedSegments ?? 0) tramos sueltos (tabiques, pilares o muebles altos tomados por pared). Comprueba que no falte ninguna pared.")
+        }
+        let short = walls.indices.filter { !isOpen($0) && walls[$0].length < 0.3 }
+        if !short.isEmpty {
+            out.append("Paredes de menos de 30 cm (\(short.map { RoomSummary.letter($0) }.joined(separator: ", "))): suelen ser pilares o errores. Mídelas con láser.")
+        }
+        if height > 0, height < 2.2 || height > 3.5 {
+            out.append("Altura libre de \(cm(height)): es poco habitual. Mídela con láser y corrígela en «Resumen».")
+        }
+        if area > 0, area < 3 {
+            out.append("Superficie de \(m2(area)): muy pequeña para una cocina. Puede faltar parte de la estancia.")
+        }
+        if let wp = wallPhotos, wp.count == walls.count {
+            let blind = walls.indices.filter { !isOpen($0) && walls[$0].length >= 0.6 && wp[$0] == 0 }
+            if !blind.isEmpty {
+                out.append("Sin fotos de la pared \(blind.map { RoomSummary.letter($0) }.joined(separator: ", ")): la detección de instalaciones no verá nada ahí. Añádelas a mano o vuelve a escanear mirando a esa pared.")
+            }
+        }
+        return out
+    }
+
     func describe(_ f: Fixture) -> String {
         guard let l = locate(f.position) else { return "" }
         return "Pared \(RoomSummary.letter(l.wall)) · a \(cm(l.along)) de la esquina \(startCornerName(l.wall)) · altura \(cm(l.height))"

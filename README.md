@@ -27,7 +27,7 @@ Herramientas para medir, diseñar y presupuestar cocinas a partir de la visita a
 cd web
 npm install            # dependencias de prueba (Playwright, three, jsPDF…)
 npm run build          # web/src → cocinas.html
-npm test               # comprueba la compilación y pasa las 11 baterías (150 comprobaciones)
+npm test               # comprueba la compilación y pasa las 11 baterías (152 comprobaciones)
 ```
 
 No edites `cocinas.html` a mano: se genera desde `web/src`. GitHub Actions compila y prueba en cada cambio (`.github/workflows/web.yml`).

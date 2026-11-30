@@ -18,8 +18,10 @@ struct ScanRecord: Codable, Identifiable, Hashable {
     var detectionDone: Bool
     /// Medidas tomadas con láser por pared (índice → cm).
     var realLengths: [Int: Float]
+    /// Fotos guardadas que miran a cada pared (por índice). nil en escaneos antiguos.
+    var wallPhotos: [Int]?
 
-    init(id: UUID, name: String, date: Date, summary: RoomSummary, measures: [ManualMeasure] = [], fixtures: [Fixture] = [], frameCount: Int = 0, detectionDone: Bool = false, realLengths: [Int: Float] = [:]) {
+    init(id: UUID, name: String, date: Date, summary: RoomSummary, measures: [ManualMeasure] = [], fixtures: [Fixture] = [], frameCount: Int = 0, detectionDone: Bool = false, realLengths: [Int: Float] = [:], wallPhotos: [Int]? = nil) {
         self.id = id
         self.name = name
         self.date = date
@@ -29,6 +31,7 @@ struct ScanRecord: Codable, Identifiable, Hashable {
         self.frameCount = frameCount
         self.detectionDone = detectionDone
         self.realLengths = realLengths
+        self.wallPhotos = wallPhotos
     }
 
     // Los escaneos guardados con versiones anteriores no tienen los campos nuevos.
@@ -43,6 +46,7 @@ struct ScanRecord: Codable, Identifiable, Hashable {
         frameCount = try c.decodeIfPresent(Int.self, forKey: .frameCount) ?? 0
         detectionDone = try c.decodeIfPresent(Bool.self, forKey: .detectionDone) ?? false
         realLengths = try c.decodeIfPresent([Int: Float].self, forKey: .realLengths) ?? [:]
+        wallPhotos = try c.decodeIfPresent([Int].self, forKey: .wallPhotos)
     }
 }
 
@@ -125,7 +129,17 @@ final class ScanStore: ObservableObject {
             mergeFixture(Fixture(kind: m.kind, position: p, source: .marcada), into: &fixtures)
         }
 
-        let rec = ScanRecord(id: id, name: name, date: Date(), summary: summary, fixtures: fixtures, frameCount: metas.count)
+        // Cuántas fotos miran a cada pared: sirve para avisar de paredes poco vistas.
+        var perWall: [Int]? = nil
+        if !metas.isEmpty {
+            var counts = [Int](repeating: 0, count: summary.walls.count)
+            for m in metas {
+                if let w = Self.wallSeen(by: m, in: summary), counts.indices.contains(w) { counts[w] += 1 }
+            }
+            perWall = counts
+        }
+
+        let rec = ScanRecord(id: id, name: name, date: Date(), summary: summary, fixtures: fixtures, frameCount: metas.count, wallPhotos: perWall)
         try write(rec)
         scans.insert(rec, at: 0)
         return rec
@@ -141,6 +155,12 @@ final class ScanStore: ObservableObject {
             }
         }
         return []
+    }
+
+    /// Pared a la que mira el centro de una foto.
+    static func wallSeen(by m: KeyFrameMeta, in summary: RoomSummary) -> Int? {
+        guard let hit = summary.intersect(m.ray(nx: 0.5, ny: 0.5)) else { return nil }
+        return summary.locate(hit)?.wall
     }
 
     /// Hasta `max` fotos repartidas entre las paredes que se ven en ellas (por turnos), para que
@@ -183,7 +203,7 @@ final class ScanStore: ObservableObject {
 
     /// Archivos para enviar: el JSON de RoomPlan (lo abre Mkpkr Cocinas) con las medidas
     /// sueltas y las instalaciones en la clave "mkpkr", el modelo USDZ y el plano en PNG.
-    func exportFiles(_ rec: ScanRecord, planPNG: Data?) throws -> [URL] {
+    func exportFiles(_ rec: ScanRecord, planPNG: Data?, reportPDF: Data? = nil, includePhotos: Bool = true) throws -> [URL] {
         let dir = fm.temporaryDirectory.appendingPathComponent("export-\(rec.id.uuidString)", isDirectory: true)
         try? fm.removeItem(at: dir)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -205,9 +225,35 @@ final class ScanStore: ObservableObject {
             }
             mk["planta"] = planta
         }
+        // Huecos con las correcciones hechas a mano (ancho, alto y antepecho), referidos a su pared.
+        if rec.summary.contour != nil {
+            let kindName: [PlanOpening.Kind: String] = [.puerta: "puerta", .ventana: "ventana", .hueco: "paso"]
+            var huecos: [[String: Any]] = []
+            for o in rec.summary.openings {
+                guard let sp = rec.summary.span(of: o) else { continue }
+                huecos.append([
+                    "tipo": kindName[o.kind] ?? "paso",
+                    "pared": sp.wall,
+                    "x_cm": Double((sp.from * 1000).rounded() / 10),
+                    "ancho_cm": Double((o.width * 1000).rounded() / 10),
+                    "alto_cm": Double((o.height * 1000).rounded() / 10),
+                    "antepecho_cm": Double((o.sill * 1000).rounded() / 10),
+                ])
+            }
+            mk["huecos"] = huecos
+        }
+        // Fotos del escaneo, para verlas y medir sobre ellas en Mkpkr Cocinas.
+        if includePhotos {
+            var fotos: [[String: Any]] = []
+            for (m, data) in loadFrames(rec.id).prefix(24) {
+                let wall = Self.wallSeen(by: m, in: rec.summary)
+                fotos.append(["nombre": wall.map { "Pared \(RoomSummary.letter($0))" } ?? "Foto", "jpg_base64": data.base64EncodedString()])
+            }
+            if !fotos.isEmpty { mk["fotos"] = fotos }
+        }
         obj["mkpkr"] = mk.merging([
             "formato": "mkpkr-scan",
-            "version": 2,
+            "version": 3,
             "nombre": rec.name,
             "fecha": ISO8601DateFormatter().string(from: rec.date),
             "medidas": rec.measures.map { ["etiqueta": $0.label, "cm": ($0.centimeters * 10).rounded() / 10] },
@@ -229,6 +275,11 @@ final class ScanStore: ObservableObject {
             let dst = dir.appendingPathComponent("\(base).usdz")
             try fm.copyItem(at: modelURL(rec.id), to: dst)
             urls.append(dst)
+        }
+        if let reportPDF {
+            let pdf = dir.appendingPathComponent("\(base)-informe.pdf")
+            try reportPDF.write(to: pdf)
+            urls.append(pdf)
         }
         if let planPNG {
             let png = dir.appendingPathComponent("\(base)-planta.png")
