@@ -15,7 +15,8 @@ function exampleState(){
     height:255,
     openings:[{id:uid(),type:'ventana',wall:0,x:140,w:110,h:120,sill:100},{id:uid(),type:'puerta',wall:2,x:40,w:82,h:210,sill:0}],
     services:[{id:uid(),type:'agua',wall:0,x:190},{id:uid(),type:'desague',wall:0,x:205},{id:uid(),type:'humos',wall:1,x:150},{id:uid(),type:'enchufe',wall:1,x:60}],
-    design:{walls:[0,1],sinkW:80,hobW:60,oven:'bajo',fridge:true,dw:true,uppers:true,gama:'media'},
+    design:{walls:[0,1],sinkW:80,hobW:60,oven:'bajo',fridge:true,dw:true,uppers:true,gama:'media',island:'none'},
+    islands:[],
     finish:{front:'salvia',counter:'cuarzo',floor:'roble',wall:'blanco'},
     modules:[],
     prices:{}, off:{suelo:true}, extra:[], margin:15, discount:0, iva:21,
@@ -59,10 +60,14 @@ function sanitizeProject(raw){
   const dg=raw.design||{};
   s.design={walls:[...new Set((Array.isArray(dg.walls)?dg.walls:[0]).map(i=>num(i,-1)).filter(i=>Number.isInteger(i)&&i>=0&&i<nW))],
     sinkW:pick(String(dg.sinkW),{60:1,80:1,90:1},'80')*1,hobW:pick(String(dg.hobW),{60:1,90:1},'60')*1,oven:pick(dg.oven,{bajo:1,col:1},'bajo'),
-    fridge:dg.fridge!==false,dw:dg.dw!==false,uppers:dg.uppers!==false,gama:pick(dg.gama,GAMA,'media')};
+    fridge:dg.fridge!==false,dw:dg.dw!==false,uppers:dg.uppers!==false,gama:pick(dg.gama,GAMA,'media'),island:pick(dg.island,{none:1,isla:1,peninsula:1},'none')};
+  // islas y penínsulas: tramos exentos; sus módulos usan el índice de pared 100, 101…
+  s.islands=(Array.isArray(raw.islands)?raw.islands:[]).filter(o=>o&&typeof o==='object').slice(0,2).map(o=>({id:okId(o.id),kind:o.kind==='peninsula'?'peninsula':'isla',x:num(o.x,0,-3000,6000),y:num(o.y,0,-3000,6000),ang:num(o.ang,0,-360,360),len:num(o.len,180,60,600),side:o.side===-1?-1:1,auto:o.auto===true}));
+  if(s.design.island==='none')s.islands=[];
+  const runIx=v=>{const i=num(v,0);return Number.isInteger(i)&&i>=100&&i<100+s.islands.length?i:wallIx(v);};
   const f=raw.finish||{};s.finish={front:pick(f.front,FRONTS,d.finish.front),counter:pick(f.counter,COUNTERS,d.finish.counter),floor:pick(f.floor,FLOORS,d.finish.floor),wall:pick(f.wall,WALLS,d.finish.wall)};
   s.modules=(Array.isArray(raw.modules)?raw.modules:[]).filter(m=>m&&typeof m==='object'&&TYPES[m.type]&&LVL_T[m.level]&&(TYPES[m.type].lvl===m.level||TYPES[m.type].lvl==='any')).slice(0,200)
-    .map(m=>({id:okId(m.id),type:m.type,level:m.level,wall:wallIx(m.wall),x:num(m.x,0,-50,3000),w:num(m.w,60,1,400),lock:m.lock===true||(ver<2&&raw.manual===true)}));
+    .map(m=>({id:okId(m.id),type:m.type,level:m.level,wall:runIx(m.wall),x:num(m.x,0,-50,3000),w:num(m.w,60,1,400),lock:m.lock===true||(ver<2&&raw.manual===true)}));
   // presupuesto
   s.prices={};const keys=new Set([...PRICE_DEFS.map(p=>p[0]),...Object.keys(COUNTERS).map(k=>'encimera_'+k)]);
   if(raw.prices&&typeof raw.prices==='object') for(const [k,v] of Object.entries(raw.prices)) if(keys.has(k)){const n=num(v,NaN,0,1e6);if(Number.isFinite(n))s.prices[k]=n;}

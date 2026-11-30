@@ -72,7 +72,7 @@ async function buildPDF(){
   const imgPage=async(title,png)=>{doc.addPage('a4','landscape');set(12,'bold');doc.text(title,M,15);set(8,'normal',muted);doc.text(`${S.project.name||'Cocina'} · cotas en cm · ${q.number}`,LW-M,15,{align:'right'});
     const mw=LW-2*M, mh=LH-30, k=Math.min(mw/png.w,mh/png.h);doc.addImage(png.data,png.type||'PNG',M+(mw-png.w*k)/2,22,png.w*k,png.h*k,undefined,'FAST');};
   await imgPage('Planta de montaje',await svgToPng(planSVG({exp:true,mods:true,chain:true}),2400));
-  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>i<G.n&&!G.walls[i].open).sort((a,b)=>a-b);
+  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>G.runs[i]&&!G.runs[i].open).sort((a,b)=>a-b);
   for(const i of ws) await imgPage(`Alzado de la pared ${L(i)}`,await svgToPng(elevSVG(i,true),2000));
   const r=await renderPNG();
   if(r){const url=URL.createObjectURL(r);const img=await loadImg(url);URL.revokeObjectURL(url);const cv=document.createElement('canvas');cv.width=img.naturalWidth;cv.height=img.naturalHeight;const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0);
@@ -99,7 +99,7 @@ $('#btn-zip').addEventListener('click',async e=>{
     geom();const z=new JSZip(),s=slug();
     z.file('planta.svg',planSVG({exp:true,mods:true,chain:true,title:(S.project.name||'Cocina')+' · Planta · cm'}));
     z.file('planta.dxf',dxf());
-    for(const i of [...new Set(S.modules.map(m=>m.wall))].sort((a,b)=>a-b)) if(G.walls[i]&&!G.walls[i].open) z.file(`alzado-${L(i)}.svg`,elevSVG(i,true));
+    for(const i of [...new Set(S.modules.map(m=>m.wall))].sort((a,b)=>a-b)) if(G.runs[i]&&!G.runs[i].open) z.file(`alzado-${L(i)}.svg`,elevSVG(i,true));
     z.file('presupuesto-cliente.csv',budgetCSV());
     z.file('interno/presupuesto-interno.csv',budgetCSVInternal());
     try{z.file(`presupuesto-${S.quote.number||'borrador'}.pdf`,await buildPDF());}catch(err){z.file('LEEME.txt','No se ha podido generar el PDF: '+(err.message||err));}

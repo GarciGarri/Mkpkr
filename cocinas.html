@@ -422,12 +422,14 @@ body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
             <label class="f">Placa<select id="d-hobW"><option value="60">60 cm</option><option value="90">90 cm</option></select></label>
             <label class="f">Horno<select id="d-oven"><option value="bajo">Bajo la placa</option><option value="col">En columna</option></select></label>
             <label class="f">Gama de mobiliario<select id="d-gama"><option value="basica">Básica</option><option value="media">Media</option><option value="alta">Alta</option></select></label>
+            <label class="f">Isla o península<select id="d-island"><option value="none">Sin isla</option><option value="isla">Isla</option><option value="peninsula">Península</option></select></label>
           </div>
           <div class="row">
             <label class="chk"><input type="checkbox" id="d-fridge"> Columna frigorífico integrable</label>
             <label class="chk"><input type="checkbox" id="d-dw"> Lavavajillas</label>
             <label class="chk"><input type="checkbox" id="d-uppers"> Muebles altos</label>
           </div>
+          <div class="row" id="isl-row" hidden><label class="f" style="max-width:130px">Largo (cm)<input id="isl-len" type="number" step="10" min="60" max="400"></label><button class="btn sm" id="isl-rot">Girar 90°</button><button class="btn sm" id="isl-auto">Recolocar sola</button><span class="muted small" id="isl-note"></span></div>
           <div class="row"><button class="btn primary" id="d-auto">Recalcular distribución</button><button class="btn" id="d-unlock">Desbloquear todos</button><span class="muted small" id="lock-note"></span></div>
         </div>
         <div class="panel">
@@ -590,7 +592,9 @@ const fmt=(n,d=0)=>Number(n).toLocaleString('es-ES',{minimumFractionDigits:d,max
 function eur(n){const v=r2(Number(n)||0);const [i,d]=Math.abs(v).toFixed(2).split('.');return (v<0?'−':'')+i.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+d+' €';}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,9);
-const L=i=>String.fromCharCode(65+i);
+// Letra de la pared; las islas y penínsulas (índice 100 en adelante) se nombran.
+const L=i=>i>=100?((typeof S!=='undefined'&&S?.islands?.[i-100]?.kind==='peninsula'?'Península':'Isla')+(i>100?' '+(i-99):'')):String.fromCharCode(65+i);
+const enRun=i=>i>=100?'la '+L(i).toLowerCase():'la pared '+L(i);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // Conversión segura de datos externos
 const num=(v,def=0,min=-Infinity,max=Infinity)=>{const n=typeof v==='number'?v:(typeof v==='string'&&v.trim()!==''?Number(v):NaN);return Number.isFinite(n)?clamp(n,min,max):def;};
@@ -681,7 +685,8 @@ function exampleState(){
     height:255,
     openings:[{id:uid(),type:'ventana',wall:0,x:140,w:110,h:120,sill:100},{id:uid(),type:'puerta',wall:2,x:40,w:82,h:210,sill:0}],
     services:[{id:uid(),type:'agua',wall:0,x:190},{id:uid(),type:'desague',wall:0,x:205},{id:uid(),type:'humos',wall:1,x:150},{id:uid(),type:'enchufe',wall:1,x:60}],
-    design:{walls:[0,1],sinkW:80,hobW:60,oven:'bajo',fridge:true,dw:true,uppers:true,gama:'media'},
+    design:{walls:[0,1],sinkW:80,hobW:60,oven:'bajo',fridge:true,dw:true,uppers:true,gama:'media',island:'none'},
+    islands:[],
     finish:{front:'salvia',counter:'cuarzo',floor:'roble',wall:'blanco'},
     modules:[],
     prices:{}, off:{suelo:true}, extra:[], margin:15, discount:0, iva:21,
@@ -725,10 +730,14 @@ function sanitizeProject(raw){
   const dg=raw.design||{};
   s.design={walls:[...new Set((Array.isArray(dg.walls)?dg.walls:[0]).map(i=>num(i,-1)).filter(i=>Number.isInteger(i)&&i>=0&&i<nW))],
     sinkW:pick(String(dg.sinkW),{60:1,80:1,90:1},'80')*1,hobW:pick(String(dg.hobW),{60:1,90:1},'60')*1,oven:pick(dg.oven,{bajo:1,col:1},'bajo'),
-    fridge:dg.fridge!==false,dw:dg.dw!==false,uppers:dg.uppers!==false,gama:pick(dg.gama,GAMA,'media')};
+    fridge:dg.fridge!==false,dw:dg.dw!==false,uppers:dg.uppers!==false,gama:pick(dg.gama,GAMA,'media'),island:pick(dg.island,{none:1,isla:1,peninsula:1},'none')};
+  // islas y penínsulas: tramos exentos; sus módulos usan el índice de pared 100, 101…
+  s.islands=(Array.isArray(raw.islands)?raw.islands:[]).filter(o=>o&&typeof o==='object').slice(0,2).map(o=>({id:okId(o.id),kind:o.kind==='peninsula'?'peninsula':'isla',x:num(o.x,0,-3000,6000),y:num(o.y,0,-3000,6000),ang:num(o.ang,0,-360,360),len:num(o.len,180,60,600),side:o.side===-1?-1:1,auto:o.auto===true}));
+  if(s.design.island==='none')s.islands=[];
+  const runIx=v=>{const i=num(v,0);return Number.isInteger(i)&&i>=100&&i<100+s.islands.length?i:wallIx(v);};
   const f=raw.finish||{};s.finish={front:pick(f.front,FRONTS,d.finish.front),counter:pick(f.counter,COUNTERS,d.finish.counter),floor:pick(f.floor,FLOORS,d.finish.floor),wall:pick(f.wall,WALLS,d.finish.wall)};
   s.modules=(Array.isArray(raw.modules)?raw.modules:[]).filter(m=>m&&typeof m==='object'&&TYPES[m.type]&&LVL_T[m.level]&&(TYPES[m.type].lvl===m.level||TYPES[m.type].lvl==='any')).slice(0,200)
-    .map(m=>({id:okId(m.id),type:m.type,level:m.level,wall:wallIx(m.wall),x:num(m.x,0,-50,3000),w:num(m.w,60,1,400),lock:m.lock===true||(ver<2&&raw.manual===true)}));
+    .map(m=>({id:okId(m.id),type:m.type,level:m.level,wall:runIx(m.wall),x:num(m.x,0,-50,3000),w:num(m.w,60,1,400),lock:m.lock===true||(ver<2&&raw.manual===true)}));
   // presupuesto
   s.prices={};const keys=new Set([...PRICE_DEFS.map(p=>p[0]),...Object.keys(COUNTERS).map(k=>'encimera_'+k)]);
   if(raw.prices&&typeof raw.prices==='object') for(const [k,v] of Object.entries(raw.prices)) if(keys.has(k)){const n=num(v,NaN,0,1e6);if(Number.isFinite(n))s.prices[k]=n;}
@@ -853,7 +862,11 @@ function geom(){
   walls.forEach((w,i)=>{const p=walls[(i-1+n)%n];const cr=p.u.x*w.u.y-p.u.y*w.u.x;w.convexStart=(w.flip?-cr:cr)>0.2;});
   walls.forEach((w,i)=>{w.convexEnd=walls[(i+1)%n].convexStart;});
   const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y);
-  G={pts,walls,n,minx:Math.min(...xs),maxx:Math.max(...xs),miny:Math.min(...ys),maxy:Math.max(...ys),area:polyArea(pts),perim:walls.reduce((s,w)=>s+(w.open?0:w.len),0)};
+  // Islas y penínsulas: tramos exentos con la misma forma que una pared (a, u, n, len); el frente mira hacia n.
+  const isl=(S.islands||[]).map((o,k)=>{const r=o.ang*Math.PI/180,u={x:Math.cos(r),y:Math.sin(r)},sd=o.side<0?-1:1;
+    return {i:100+k,isl:o,a:{x:o.x,y:o.y},b:{x:o.x+u.x*o.len,y:o.y+u.y*o.len},len:o.len,u,n:{x:-u.y*sd,y:u.x*sd},flip:sd<0,ang:Math.atan2(u.y,u.x),open:false,real:true,residual:0,convexStart:false,convexEnd:false};});
+  const runs=walls.slice();for(const w of isl)runs[w.i]=w;
+  G={pts,walls,isl,runs,n,minx:Math.min(...xs),maxx:Math.max(...xs),miny:Math.min(...ys),maxy:Math.max(...ys),area:polyArea(pts),perim:walls.reduce((s,w)=>s+(w.open?0:w.len),0)};
   return G;
 }
 const at=(w,x,d=0)=>({x:w.a.x+w.u.x*x+w.n.x*d,y:w.a.y+w.u.y*x+w.n.y*d});
@@ -873,11 +886,23 @@ function overlapPen(p,q){
   }
   return min;
 }
+// Vuelo de la encimera por detrás de una isla (barra) y cuerpo completo de la isla en planta.
+const ISL_BACK=25;
+const islBody=w=>rectOf(w,0,w.len,-ISL_BACK,62);
+// Una península está unida a una pared: nace en su cara y sale perpendicular. Devuelve {w, x0, dir} o null.
+function islAttach(R){
+  if(R.isl.kind!=='peninsula')return null;
+  for(const w of G.walls){if(w.open)continue;const q=toWall(w,R.a);if(Math.abs(q.y)>3||q.x<-1||q.x>w.len+1)continue;
+    if(R.u.x*w.n.x+R.u.y*w.n.y<0.98)continue;return {w,x0:q.x,dir:(R.n.x*w.u.x+R.n.y*w.u.y)<0?-1:1};}
+  return null;
+}
+// ¿Queda el rectángulo dentro de la estancia? Se muestrean sus lados.
+function inRoom(poly){for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];for(const t of [0,.25,.5,.75])if(!pip({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t},G.pts))return false;}return true;}
 function fixRefs(){
   geom();const n=G.n;
   S.openings.forEach(o=>{if(o.wall>=n)o.wall=0;});S.services.forEach(o=>{if(o.wall>=n)o.wall=0;});
-  S.modules=S.modules.filter(m=>m.wall<n);
-  S.design.walls=S.design.walls.filter(i=>i<n&&!G.walls[i].open);
+  S.modules=S.modules.filter(m=>m.wall<n||G.runs[m.wall]);
+  S.design.walls=S.design.walls.filter(i=>i<n&&!G.runs[i].open);
   if(!S.design.walls.length){const first=G.walls.find(w=>!w.open);S.design.walls=first?[first.i]:[];}
 }
 /* ================= reconstrucción del contorno ================= */
@@ -1008,12 +1033,12 @@ const DEPTH={low:60,col:60,high:35};
 // Franja vertical que ocupa cada nivel (cm desde el suelo). El bajo llega a 92 por encimera y copete.
 const LEVEL_Y={low:[0,92],col:[0,215],high:[145,215]};
 const depthOf=m=>m.level==='high'?(m.type==='campana'?50:35):60;
-const modPoly=m=>rectOf(G.walls[m.wall],m.x,m.x+m.w,0,depthOf(m));
+const modPoly=m=>rectOf(G.runs[m.wall],m.x,m.x+m.w,0,depthOf(m));
 const vOverlap=(a,b)=>a[0]<b[1]&&b[0]<a[1];
 // Zonas que deben quedar libres: barrido y paso de puertas, paso de huecos y la franja delante de cada ventana.
 function openingZones(){
   const z=[];
-  for(const o of S.openings){const w=G.walls[o.wall];if(!w||w.open)continue;
+  for(const o of S.openings){const w=G.runs[o.wall];if(!w||w.open)continue;
     if(o.type==='ventana') z.push({o,poly:rectOf(w,o.x,o.x+o.w,0,30),y:[o.sill,o.sill+o.h]});
     else z.push({o,poly:rectOf(w,o.x-5,o.x+o.w+5,0,o.type==='puerta'?Math.max(80,o.w+10):80),y:[0,Math.max(o.h,1)]});
   }
@@ -1026,38 +1051,78 @@ function bandInterval(w,poly,d){
   P=clip(P,p=>p.y>=0.5,(a,b)=>(0.5-a.y)/(b.y-a.y));
   if(P.length) P=clip(P,p=>p.y<=d,(a,b)=>(d-a.y)/(b.y-a.y));
   if(P.length<3) return null;
-  const xs=P.map(p=>p.x),x0=Math.min(...xs),x1=Math.max(...xs);
-  return x1-x0>0.5?[x0,x1]:null;
+  const xs=P.map(p=>p.x),x0=Math.min(...xs),x1=Math.max(...xs),ys=P.map(p=>p.y);
+  return x1-x0>0.5&&Math.max(...ys)-Math.min(...ys)>0.5?[x0,x1]:null;
+}
+// Coloca sola una isla o una península con pasos libres alrededor. Devuelve el objeto de S.islands o null si no cabe.
+function islandAuto(kind,sel,isSel,locked){
+  const g=G, zones=openingZones();
+  const mk=(a,u,n,len)=>({a,u,n,len});
+  const clash=(poly,skip)=>zones.some(z=>overlapPen(z.poly,poly)>1)||locked.some(m=>overlapPen(modPoly(m),poly)>1)||sel.some(j=>j!==skip&&overlapPen(rectOf(g.walls[j],0,g.walls[j].len,0,60),poly)>1);
+  const out=(T,kind)=>{const left={x:-T.u.y,y:T.u.x};return {id:uid(),kind,x:r1(T.a.x),y:r1(T.a.y),ang:r1(Math.atan2(T.u.y,T.u.x)*180/Math.PI),len:T.len,side:(left.x*T.n.x+left.y*T.n.y)>0?1:-1,auto:true};};
+  const byLen=[...sel].sort((a,b)=>g.walls[b].len-g.walls[a].len);
+  if(kind==='isla'){
+    // paralela a una pared con muebles: 110 cm de paso (o 90 si la estancia es justa) y 90 por detrás
+    for(const [off,back] of [[230,90],[210,80]])for(const len of [240,210,180,150,120])for(const i of byLen){const w=g.walls[i];if(w.len<len)continue;
+      const xs=[];for(let x=0;x<=w.len-len;x+=10)xs.push(x);const c=(w.len-len)/2;xs.sort((a,b)=>Math.abs(a-c)-Math.abs(b-c));
+      for(const x of xs){const T=mk(at(w,x,off),w.u,{x:-w.n.x,y:-w.n.y},len);const clr=rectOf(T,-90,len+90,-ISL_BACK-back,62+(off-130));
+        if(inRoom(clr)&&!clash(clr,-1))return out(T,'isla');}}
+    return null;
+  }
+  // península: sale perpendicular del extremo libre de una pared con muebles
+  let best=null;
+  for(const i of sel){const w=g.walls[i];
+    for(const dir of [-1,1]){
+      if(dir<0?(isSel(i+1)&&w.convexEnd):(isSel(i-1)&&w.convexStart))continue;
+      for(let k=0;k<=30;k++){const x0=dir<0?w.len-(ISL_BACK+90)-k*10:(ISL_BACK+90)+k*10;if(dir<0?x0<200:x0>w.len-200)break;
+        for(const len of [210,180,150,120]){const T=mk(at(w,x0,0),w.n,{x:w.u.x*dir,y:w.u.y*dir},len);
+          const clr=rectOf(T,2,len+90,-ISL_BACK-90,62);
+          if(!inRoom(clr)||clash(clr,i))continue;const sc=(dir<0?x0:w.len-x0)+len*0.6;if(!best||sc>best.sc)best={sc,T};break;}}}}
+  return best?out(best.T,'peninsula'):null;
 }
 function autoLayout(){
-  const g=geom(), D=S.design, mods=[];
+  let g=geom();const D=S.design, mods=[];
   // Los módulos bloqueados se respetan mientras sigan cabiendo en su pared.
-  for(const m of S.modules){const w=g.walls[m.wall];if(!m.lock||!w||w.open||m.x<-0.5||m.x+m.w>w.len+0.5)continue;mods.push({...m});}
+  for(const m of S.modules){const w=g.walls[m.wall];if(m.wall>=100||!m.lock||!w||w.open||m.x<-0.5||m.x+m.w>w.len+0.5)continue;mods.push({...m});}
   const sel=[...new Set(D.walls)].filter(i=>i<g.n&&!g.walls[i].open).sort((a,b)=>a-b);
   const isSel=i=>sel.includes(((i%g.n)+g.n)%g.n);
+  // Isla o península: la colocada a mano se respeta; la automática se recalcula.
+  const fixed=(S.islands||[]).filter(o=>!o.auto&&D.island!=='none');
+  if(fixed.length)S.islands=fixed;
+  else{const a=D.island!=='none'&&sel.length?islandAuto(D.island,sel,isSel,mods):null;S.islands=a?[a]:[];}
+  g=geom();
+  for(const m of S.modules){const w=g.isl[m.wall-100];if(m.wall<100||!m.lock||!w||m.x<-0.5||m.x+m.w>w.len+0.5)continue;mods.push({...m});}
   if(!sel.length){S.modules=mods;return;}
   const zones=openingZones();
+  const att=new Map(g.isl.map(R=>[R.i,islAttach(R)]));
+  // Pasos alrededor de la isla (90–100 cm) y lado de la barra de la península: ahí no van muebles de pared.
+  for(const R of g.isl)zones.push({isl:R.i,y:[0,215],poly:att.get(R.i)?rectOf(R,0,R.len+90,-ISL_BACK-90,0):rectOf(R,-90,R.len+90,-ISL_BACK-90,148)});
   // En una esquina compartida, la pared anterior llega hasta el rincón y la siguiente empieza tras su fondo.
-  const startOf=(i,lv)=>(isSel(i-1)&&g.walls[i].convexStart)?DEPTH[lv]:0;
+  const startOf=(i,lv)=>i>=100?(att.get(i)?DEPTH[lv]:0):((isSel(i-1)&&g.walls[i].convexStart)?DEPTH[lv]:0);
   const blocked=(w,lv)=>{const out=[],Y=LEVEL_Y[lv],d=DEPTH[lv];
-    for(const z of zones){if(!vOverlap(z.y,Y))continue;const iv=bandInterval(w,z.poly,d);if(iv)out.push([iv[0]-1,iv[1]+1]);}
+    for(const z of zones){if(z.isl===w.i||!vOverlap(z.y,Y))continue;const iv=bandInterval(w,z.poly,d),mg=z.isl?0:1;if(iv)out.push([iv[0]-mg,iv[1]+mg]);}
     for(const m of mods){if(!vOverlap(LEVEL_Y[m.level],Y))continue;if(m.wall===w.i){out.push([m.x,m.x+m.w]);continue;}const iv=bandInterval(w,modPoly(m),d);if(iv)out.push(iv);}
     return out;};
-  const free=lv=>{const out=[];for(const i of sel){const w=g.walls[i];for(const [s,e] of subtract([startOf(i,lv),w.len],blocked(w,lv)))out.push({wall:i,s,e});}return out;};
+  const free=lv=>{const out=[];for(const i of sel){const w=g.runs[i];for(const [s,e] of subtract([startOf(i,lv),w.len],blocked(w,lv)))out.push({wall:i,s,e});}return out;};
+  const freeIsl=()=>{const out=[];for(const R of g.isl)for(const [s,e] of subtract([startOf(R.i,'low'),R.len],blocked(R,'low')))out.push({wall:R.i,s,e});return out;};
   const fits=(lv,wall,x0,x1)=>free(lv).some(f=>f.wall===wall&&f.s<=x0+0.01&&f.e>=x1-0.01);
   const place=(type,level,wall,x,w)=>{const m={id:uid(),type,level,wall,x:r1(x),w:r1(w),lock:false};mods.push(m);return m;};
   const unplace=m=>{const k=mods.indexOf(m);if(k>=0)mods.splice(k,1);};
-  const P=(wall,x)=>at(g.walls[wall],x,30), dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
+  const P=(wall,x)=>at(g.runs[wall],x,30), dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
   const has=t=>mods.find(m=>m.type===t);
   const sW=+D.sinkW, hW=+D.hobW, hobT=D.oven==='col'?'placa_caj':'placa';
 
   // 1. rinconeros en las esquinas compartidas
-  for(const i of sel){const w=g.walls[i];if(isSel(i+1)&&w.convexEnd&&!mods.some(m=>m.wall===i&&m.x+m.w>w.len-100&&m.level!=='high')&&fits('low',i,w.len-100,w.len))place('rincon','low',i,w.len-100,100);}
+  for(const i of sel){const w=g.runs[i];if(isSel(i+1)&&w.convexEnd&&!mods.some(m=>m.wall===i&&m.x+m.w>w.len-100&&m.level!=='high')&&fits('low',i,w.len-100,w.len))place('rincon','low',i,w.len-100,100);}
+
+  // rincón también donde nace una península
+  for(const R of g.isl){const a=att.get(R.i);if(!a||!isSel(a.w.i))continue;const s=a.dir<0?a.x0-100:a.x0;
+    if(!mods.some(m=>m.wall===a.w.i&&m.level!=='high'&&m.x<s+100&&m.x+m.w>s)&&fits('low',a.w.i,s,s+100))place('rincon','low',a.w.i,s,100);}
 
   // 2. huecos posibles para columnas: en los extremos de cada tramo, nunca en mitad de una esquina en L
   const needCol=(D.fridge&&!has('nevera')?60:0)+(D.oven==='col'&&!has('horno_col')?60:0);
   const colCands=()=>{if(!needCol)return [];const out=[];
-    for(const f of free('col')){if(f.e-f.s<needCol)continue;const w=g.walls[f.wall];
+    for(const f of free('col')){if(f.e-f.s<needCol)continue;const w=g.runs[f.wall];
       const ownerEnd=f.e>=w.len-0.5&&isSel(f.wall+1)&&w.convexEnd, cornerStart=startOf(f.wall,'col')>0&&f.s<=startOf(f.wall,'col')+0.5;
       if(!cornerStart) out.push({wall:f.wall,x0:f.s,x1:f.s+needCol,dir:1});
       if(!ownerEnd) out.push({wall:f.wall,x0:f.e-needCol,x1:f.e,dir:-1});}
@@ -1136,12 +1201,13 @@ function autoLayout(){
   if(hob&&!has('campana')&&fits('high',hob.wall,hob.x,hob.x+hob.w))place('campana','high',hob.wall,hob.x,hob.w);
 
   // 9. relleno con módulos estándar; la regleta va contra la pared o la columna
-  const fillRun=(lv,f,type)=>{const pieces=fillWidths(f.e-f.s);const w=g.walls[f.wall];
+  const fillRun=(lv,f,type)=>{const pieces=fillWidths(f.e-f.s);const w=g.runs[f.wall];
     const reg=pieces.find(p=>p.reg), rest=pieces.filter(p=>!p.reg);
     const touches=x=>x<=startOf(f.wall,lv)+0.5||x>=w.len-0.5||mods.some(m=>m.wall===f.wall&&m.level==='col'&&(Math.abs(m.x-x)<1||Math.abs(m.x+m.w-x)<1));
     const order=reg&&!touches(f.e)&&touches(f.s)?[reg,...rest]:[...rest,...(reg?[reg]:[])];
-    let x=f.s;for(const p of order){place(p.reg?'regleta':type,lv,f.wall,x,p.w);x+=p.w;}};
+    let x=f.s;for(const p of order){place(p.reg?'regleta':(typeof type==='function'?type(p.w):type),lv,f.wall,x,p.w);x+=p.w;}};
   for(const f of free('low'))fillRun('low',f,'base');
+  for(const f of freeIsl())fillRun('low',f,w=>w>=60?'cajonero':'base');
   if(hob)for(const m of mods)if(m.level==='low'&&m.wall===hob.wall&&m.type==='base'&&m.w>=40&&!m.lock&&(Math.abs(m.x+m.w-hob.x)<1||Math.abs(m.x-(hob.x+hob.w))<1))m.type='cajonero';
   if(D.uppers)for(const f of free('high'))fillRun('high',f,'alto');
 
@@ -1153,29 +1219,30 @@ const lvlOrder=l=>({low:0,col:1,high:2}[l]);
 // Devuelve [nivel, texto] ordenado por gravedad: bad (problema), warn (revisar), info (nota), good (bien).
 function checks(){
   const g=G, out=[], M=S.modules, by=t=>M.find(m=>m.type===t);
-  const ctr=m=>at(g.walls[m.wall],m.x+m.w/2,30), d2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-  const name=m=>`${TYPES[m.type].n.toLowerCase()} de la pared ${L(m.wall)}`;
+  const ctr=m=>at(g.runs[m.wall],m.x+m.w/2,30), d2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const name=m=>`${TYPES[m.type].n.toLowerCase()} de ${enRun(m.wall)}`;
   const sink=by('fregadero'), hob=M.find(m=>m.type==='placa'||m.type==='placa_caj'), fr=by('nevera');
-  const sel=S.design.walls.filter(i=>g.walls[i]&&!g.walls[i].open);
+  const sel=S.design.walls.filter(i=>g.runs[i]&&!g.runs[i].open);
 
   // Estancia y huecos (se muestran también en «Estancia»)
   const est=c=>out.push([...c,'estancia']);
   for(const w of g.walls) if(w.residual&&Math.abs(w.residual)>=1) est(['warn',`La medida real de la pared ${L(w.i)} no cuadra con las demás: para cerrar la planta ha quedado en ${fmt(w.len,1)} cm (${w.residual>0?'+':''}${fmt(w.residual,1)} cm). Revisa las medidas con láser.`]);
-  for(const o of S.openings){const w=g.walls[o.wall];if(!w)continue;
+  for(const o of S.openings){const w=g.runs[o.wall];if(!w)continue;
     if(o.x<-0.5||o.x+o.w>w.len+0.5) est(['bad',`${OPEN_T[o.type]} de la pared ${L(o.wall)} se sale de la pared (${fmt(o.x)}–${fmt(o.x+o.w)} cm en una pared de ${fmt(w.len)} cm).`]);
     if(o.sill+o.h>S.height+0.5) est(['warn',`${OPEN_T[o.type]} de la pared ${L(o.wall)} es más alta que el techo.`]);}
   for(let i=0;i<S.openings.length;i++)for(let j=i+1;j<S.openings.length;j++){const a=S.openings[i],b=S.openings[j];
     if(a.wall===b.wall&&a.x<b.x+b.w-0.5&&b.x<a.x+a.w-0.5&&a.sill<b.sill+b.h&&b.sill<a.sill+a.h) est(['bad',`${OPEN_T[a.type]} y ${OPEN_T[b.type].toLowerCase()} de la pared ${L(a.wall)} se solapan.`]);}
-  for(const s of S.services){const w=g.walls[s.wall];if(w&&(s.x<0||s.x>w.len))est(['warn',`${SERV_T[s.type].n} de la pared ${L(s.wall)} está fuera de la pared.`]);}
+  for(const s of S.services){const w=g.runs[s.wall];if(w&&(s.x<0||s.x>w.len))est(['warn',`${SERV_T[s.type].n} de la pared ${L(s.wall)} está fuera de la pared.`]);}
 
   if(!sel.length){out.push(['bad','No hay paredes con muebles. Elige al menos una en «Paredes con muebles».']);return sortChecks(out);}
   if(!sink) out.push(['bad','No hay fregadero en el diseño: no ha cabido o se ha quitado. Libera espacio o añade más paredes.']);
   if(!hob) out.push(['bad','No hay placa en el diseño: no ha cabido o se ha quitado. Libera espacio o añade más paredes.']);
 
   // Geometría de los muebles
-  for(const m of M){const w=g.walls[m.wall];if(!w)continue;
+  for(const m of M){const w=g.runs[m.wall];if(!w)continue;
     if(w.open) out.push(['bad',`El ${name(m)} está en un lado abierto, sin pared.`]);
-    if(m.x<-0.5||m.x+m.w>w.len+0.5) out.push(['bad',`El ${name(m)} se sale de la pared (${fmt(m.x)}–${fmt(m.x+m.w)} cm en una pared de ${fmt(w.len)} cm).`]);}
+    if(m.x<-0.5||m.x+m.w>w.len+0.5) out.push(['bad',`El ${name(m)} se sale (${fmt(m.x)}–${fmt(m.x+m.w)} cm en un tramo de ${fmt(w.len)} cm).`]);
+    if(w.isl&&m.level!=='low') out.push(['bad',`El ${name(m)} no puede ir en una isla: solo admite muebles bajos.`]);}
   const polys=M.map(m=>({m,p:modPoly(m)}));
   for(let i=0;i<polys.length;i++)for(let j=i+1;j<polys.length;j++){const a=polys[i],b=polys[j];
     if(!vOverlap(LEVEL_Y[a.m.level],LEVEL_Y[b.m.level]))continue;
@@ -1196,7 +1263,7 @@ function checks(){
     const l=side(-1), r=side(1);
     out.push([l>=30&&r>=30?'good':'warn',`Encimera junto a la placa: ${R(l)} cm a un lado y ${R(r)} cm al otro (mínimo 30 cm a cada lado).`]);
     const hood=by('campana'), smoke=S.services.find(s=>s.type==='humos');
-    if(!hood) out.push(['warn','No hay campana sobre la placa (puede que una ventana lo impida).']);
+    if(!hood) out.push(hob.wall>=100?['info','La placa está en la isla: necesita campana de techo o de encimera (añádela como partida en el presupuesto).']:['warn','No hay campana sobre la placa (puede que una ventana lo impida).']);
     if(hood&&smoke){if(smoke.wall!==hood.wall)out.push(['warn',`La salida de humos está en la pared ${L(smoke.wall)} y la campana en la ${L(hood.wall)}: habrá que llevar el tubo por encima de los altos.`]);else{const d=Math.abs(smoke.x-(hood.x+hood.w/2));out.push([d<=60?'good':'warn',`Campana a ${R(d)} cm de la salida de humos.`]);}}
     else if(hood) out.push(['info','Sin salida de humos marcada: se supone campana de recirculación.']);
   }
@@ -1208,8 +1275,20 @@ function checks(){
   if(!water) out.push(['info','No hay toma de agua marcada: el fregadero se ha colocado bajo la ventana o en el tramo más largo.']);
   else if(sink){if(water.wall!==sink.wall)out.push(['warn',`El fregadero está en la pared ${L(sink.wall)} y el agua en la ${L(water.wall)}: hay que mover tomas.`]);else{const d=Math.abs(water.x-(sink.x+sink.w/2));out.push([d<=50?'good':'warn',`Fregadero a ${R(d)} cm de la toma de agua${d>50?': hay que prolongar tuberías':''}.`]);}}
   // pasos entre frentes enfrentados
-  for(let a=0;a<sel.length;a++)for(let b=a+1;b<sel.length;b++){const w1=g.walls[sel[a]],w2=g.walls[sel[b]];
+  for(let a=0;a<sel.length;a++)for(let b=a+1;b<sel.length;b++){const w1=g.runs[sel[a]],w2=g.runs[sel[b]];
     if(w1.n.x*w2.n.x+w1.n.y*w2.n.y<-0.98){const d=Math.abs((w2.a.x-w1.a.x)*w1.n.x+(w2.a.y-w1.a.y)*w1.n.y);const free=d-120;out.push([free>=100?'good':(free>=90?'warn':'bad'),`Paso entre las paredes ${L(sel[a])} y ${L(sel[b])}: ${R(free)} cm libres (recomendado 100–120).`]);}}
+  // islas y penínsulas: dentro de la estancia y con paso libre alrededor
+  if(S.design.island!=='none'&&!g.isl.length) out.push(['warn',`No cabe una ${S.design.island==='isla'?'isla':'península'} con pasos de 90 cm en esta cocina con las paredes elegidas.`]);
+  for(const R of g.isl){const nm=L(R.i), a=islAttach(R);
+    if(!inRoom(rectOf(R,a?2:0,R.len,-ISL_BACK,62))){out.push(['bad',`La ${nm.toLowerCase()} se sale de la estancia.`]);continue;}
+    const others=polys.filter(({m})=>m.wall!==R.i&&m.level!=='high'&&!(a&&m.wall===a.w.i)).map(x=>x.p);
+    const zs=openingZones().filter(z=>z.o.type!=='ventana').map(z=>z.poly);
+    const freeTo=mkRect=>{let d=0;for(let k=5;k<=150;k+=5){const r=mkRect(k);if(!inRoom(r)||others.some(p=>overlapPen(p,r)>1))break;d=k;}return d;};
+    const sides=[['el frente',k=>rectOf(R,a?62:0,R.len,62,62+k),!a],['la barra',k=>rectOf(R,a?2:0,R.len,-ISL_BACK-k,-ISL_BACK),true],['el extremo',k=>rectOf(R,R.len,R.len+k,-ISL_BACK,62),true],['el otro extremo',k=>rectOf(R,-k,0,-ISL_BACK,62),!a]].filter(s=>s[2]).map(([n,f])=>[n,freeTo(f)]);
+    const min=sides.reduce((m,s)=>s[1]<m[1]?s:m);
+    out.push([min[1]>=90?'good':(min[1]>=75?'warn':'bad'),min[1]>=150?`Paso alrededor de la ${nm.toLowerCase()}: 150 cm o más por todos los lados.`:`Paso alrededor de la ${nm.toLowerCase()}: ${min[1]} cm por ${min[0]} (recomendado 90–120).`]);
+    if(zs.some(z=>overlapPen(z,islBody(R))>2)) out.push(['bad',`La ${nm.toLowerCase()} invade el paso de una puerta.`]);
+  }
   return sortChecks(out);
 }
 function sortChecks(out){const o={bad:0,warn:1,info:2,good:3};const seen=new Set();return out.filter(c=>!seen.has(c[1])&&seen.add(c[1])).sort((a,b)=>o[a[0]]-o[b[0]]);}
@@ -1221,7 +1300,8 @@ function pal(exp){
 const pstr=ps=>ps.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 function upright(deg){while(deg>90)deg-=180;while(deg<=-90)deg+=180;return deg;}
 function txt(x,y,s,deg,size,fill,extra=''){return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size}" fill="${fill}" text-anchor="middle" dominant-baseline="central" transform="rotate(${upright(deg).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})" ${extra}>${esc(s)}</text>`;}
-function planSVG({exp=false,mods=true,chain=true,title=''}={}){
+function planSVG({exp=false,mods=true,chain=true,title='',still=false}={}){
+  const nodrag=exp||still;
   const g=geom(), P=pal(exp), T=12, pad=chain?(mods?120:80):50;
   const vb=[g.minx-pad,g.miny-pad,(g.maxx-g.minx)+2*pad,(g.maxy-g.miny)+2*pad+(title?20:0)];
   const font=exp?'font-family="Arial, Helvetica, sans-serif"':'font-family="var(--f-mono)"';
@@ -1232,7 +1312,7 @@ function planSVG({exp=false,mods=true,chain=true,title=''}={}){
   o.push(`<path d="${d}" fill="${P.floor}"/>`);
   for(const w of g.walls) if(w.open){o.push(`<polygon points="${pstr([at(w,-T-1,0.4),at(w,w.len+T+1,0.4),at(w,w.len+T+1,-T-2),at(w,-T-1,-T-2)])}" fill="${P.bg}"/>`);o.push(`<line x1="${w.a.x}" y1="${w.a.y}" x2="${w.b.x}" y2="${w.b.y}" stroke="${P.muted}" stroke-width="1.2" stroke-dasharray="8 5"/>`);}
   // huecos
-  for(const op of S.openings){const w=g.walls[op.wall];if(!w)continue;
+  for(const op of S.openings){const w=g.runs[op.wall];if(!w)continue;
     const p0=at(w,op.x),p1=at(w,op.x+op.w),q1=at(w,op.x+op.w,-T-1),q0=at(w,op.x,-T-1);
     o.push(`<polygon points="${pstr([at(w,op.x,1),at(w,op.x+op.w,1),q1,q0])}" fill="${P.bg}"/>`);
     o.push(`<line x1="${p0.x}" y1="${p0.y}" x2="${q0.x}" y2="${q0.y}" stroke="${P.wall}" stroke-width="1.2"/><line x1="${p1.x}" y1="${p1.y}" x2="${q1.x}" y2="${q1.y}" stroke="${P.wall}" stroke-width="1.2"/>`);
@@ -1245,24 +1325,28 @@ function planSVG({exp=false,mods=true,chain=true,title=''}={}){
   // módulos
   if(mods){
     const lows=S.modules.filter(m=>m.level!=='high'&&m.type!=='hueco'), highs=S.modules.filter(m=>m.level==='high'&&m.type!=='hueco');
+    // islas y penínsulas: cuerpo con la barra; se arrastran por la barra
+    for(const R of g.isl){const o_=R.isl,nm=L(R.i);
+      o.push(`<polygon points="${pstr(islBody(R))}" fill="${P.cab}" stroke="${P.line}" stroke-width="1.2"${nodrag?'':dragAttr('i:'+o_.id,`${nm} de ${fmt(R.len)} cm`)}/>`);
+      const c=at(R,R.len/2,-ISL_BACK/2);o.push(txt(c.x,c.y,`${nm} · ${fmt(R.len)}`,R.ang*180/Math.PI,7,P.muted,font+' font-weight="600"'));}
     // encimera
     for(const w of g.walls){const ms=lows.filter(m=>m.wall===w.i&&m.level==='low').sort((a,b)=>a.x-b.x);let run=null;const runs=[];for(const m of ms){if(run&&Math.abs(run.e-m.x)<1)run.e=m.x+m.w;else{run={s:m.x,e:m.x+m.w};runs.push(run);}}
       for(const r of runs)o.push(`<polygon points="${pstr([at(w,r.s),at(w,r.e),at(w,r.e,62),at(w,r.s,62)])}" fill="${P.cab}" stroke="${P.line}" stroke-width="1.2"/>`);}
-    for(const m of lows){const w=g.walls[m.wall];if(!w)continue;const dep=m.level==='col'?60:60;
+    for(const m of lows){const w=g.runs[m.wall];if(!w)continue;const dep=m.level==='col'?60:60;
       const poly=[at(w,m.x),at(w,m.x+m.w),at(w,m.x+m.w,dep),at(w,m.x,dep)];
-      o.push(`<polygon points="${pstr(poly)}" fill="${m.level==='col'?P.cab2:'none'}" stroke="${P.line}" stroke-width=".7"${exp?'':dragAttr('m:'+m.id,`${TYPES[m.type].n} ${fmt(m.w)} cm, pared ${L(m.wall)}, a ${fmt(m.x)} cm`)}/>`);
+      o.push(`<polygon points="${pstr(poly)}" fill="${m.level==='col'?P.cab2:'none'}" stroke="${P.line}" stroke-width=".7"${nodrag?'':dragAttr('m:'+m.id,`${TYPES[m.type].n} ${fmt(m.w)} cm, pared ${L(m.wall)}, a ${fmt(m.x)} cm`)}/>`);
       const c=at(w,m.x+m.w/2,dep/2), deg=w.ang*180/Math.PI;
       if(m.type==='placa'||m.type==='placa_caj'){const r=m.w>=90?9:8;const xs=m.w>=90?[.2,.5,.8]:[.3,.7];for(const fx of xs)for(const fd of [.3,.7]){if(m.w>=90&&fx===.5&&fd===.7)continue;const q=at(w,m.x+m.w*fx,dep*fd);o.push(`<circle cx="${q.x}" cy="${q.y}" r="${fx===.5?r+3:r}" fill="none" stroke="${P.ink}" stroke-width="1"/>`);}}
       else if(m.type==='fregadero'){const k=m.w>=90?2:1;for(let j=0;j<k;j++){const x0=m.x+6+j*(m.w-12)/k,x1=m.x+6+(j+1)*(m.w-12)/k-(k>1?3:0);o.push(`<polygon points="${pstr([at(w,x0,12),at(w,x1,12),at(w,x1,52),at(w,x0,52)])}" fill="none" stroke="${P.ink}" stroke-width="1" stroke-linejoin="round"/>`);}const t=at(w,m.x+m.w/2,6);o.push(`<circle cx="${t.x}" cy="${t.y}" r="2.5" fill="${P.ink}"/>`);}
       else if(m.level==='col'){const a=at(w,m.x),b=at(w,m.x+m.w,dep),a2=at(w,m.x+m.w),b2=at(w,m.x,dep);o.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${P.line}" stroke-width=".6"/><line x1="${a2.x}" y1="${a2.y}" x2="${b2.x}" y2="${b2.y}" stroke="${P.line}" stroke-width=".6"/>`);}
       if(m.type!=='regleta'){const lc=at(w,m.x+m.w/2,m.type==='fregadero'?32:(m.type.startsWith('placa')?dep/2:47));o.push(txt(lc.x,lc.y,TYPES[m.type].k+(m.type==='placa'||m.type==='placa_caj'||m.type==='fregadero'?'':' '+m.w),deg,m.w<40?6:8,P.ink,font+' font-weight="600"'));}
     }
-    for(const m of highs){const w=g.walls[m.wall];if(!w)continue;const dep=m.type==='campana'?50:35;
-      o.push(`<polygon points="${pstr([at(w,m.x),at(w,m.x+m.w),at(w,m.x+m.w,dep),at(w,m.x,dep)])}" fill="none" stroke="${m.type==='campana'?P.ink:P.dim}" stroke-width=".9" stroke-dasharray="5 3"${exp?'':dragAttr('m:'+m.id,`${TYPES[m.type].n} alto ${fmt(m.w)} cm, pared ${L(m.wall)}, a ${fmt(m.x)} cm`,'stroke')}/>`);}
+    for(const m of highs){const w=g.runs[m.wall];if(!w)continue;const dep=m.type==='campana'?50:35;
+      o.push(`<polygon points="${pstr([at(w,m.x),at(w,m.x+m.w),at(w,m.x+m.w,dep),at(w,m.x,dep)])}" fill="none" stroke="${m.type==='campana'?P.ink:P.dim}" stroke-width=".9" stroke-dasharray="5 3"${nodrag?'':dragAttr('m:'+m.id,`${TYPES[m.type].n} alto ${fmt(m.w)} cm, pared ${L(m.wall)}, a ${fmt(m.x)} cm`,'stroke')}/>`);}
   }
   // tomas
-  for(const s of S.services){const w=g.walls[s.wall];if(!w)continue;const c=at(w,s.x,9);const col=P[SERV_T[s.type].c.replace('--','')];
-    o.push(`<g${exp?'':dragAttr('s:'+s.id,`${SERV_T[s.type].n}, pared ${L(s.wall)}, a ${fmt(s.x)} cm`)}><circle cx="${c.x}" cy="${c.y}" r="6" fill="${P.bg}" stroke="${col}" stroke-width="1.6"/>`+txt(c.x,c.y,SERV_T[s.type].k,0,7,col,font+' font-weight="700"')+'</g>');}
+  for(const s of S.services){const w=g.runs[s.wall];if(!w)continue;const c=at(w,s.x,9);const col=P[SERV_T[s.type].c.replace('--','')];
+    o.push(`<g${nodrag?'':dragAttr('s:'+s.id,`${SERV_T[s.type].n}, pared ${L(s.wall)}, a ${fmt(s.x)} cm`)}><circle cx="${c.x}" cy="${c.y}" r="6" fill="${P.bg}" stroke="${col}" stroke-width="1.6"/>`+txt(c.x,c.y,SERV_T[s.type].k,0,7,col,font+' font-weight="700"')+'</g>');}
   // cotas
   if(chain){
     for(const w of g.walls){const deg=w.ang*180/Math.PI;
@@ -1290,7 +1374,7 @@ function tick(p,w,col){const k=4,dx=(w.u.x+w.n.x)*k*.7,dy=(w.u.y+w.n.y)*k*.7;ret
 
 /* ================= SVG: alzados ================= */
 function elevSVG(wi,exp=false){
-  const g=G, w=g.walls[wi], P=pal(exp), H=S.height, padL=46,padR=16,padT=22,padB=44;
+  const g=G, w=g.runs[wi], P=pal(exp), H=S.height, padL=46,padR=16,padT=22,padB=44;
   const font=exp?'font-family="Arial, Helvetica, sans-serif"':'font-family="var(--f-mono)"';
   const X=(x,wd=0)=>w.flip?w.len-x-wd:x, Y=y=>H-y;
   const o=[];
@@ -1327,18 +1411,19 @@ function elevSVG(wi,exp=false){
   }
   // encimera
   const lows=ms.filter(m=>m.level==='low'&&m.type!=='hueco').sort((a,b)=>a.x-b.x);let runs=[],r=null;for(const m of lows){if(r&&Math.abs(r.e-m.x)<1)r.e=m.x+m.w;else{r={s:m.x,e:m.x+m.w};runs.push(r);}}
+  if(w.isl)runs=[{s:0,e:w.len}];
   for(const r of runs){const x=w.flip?w.len-r.e:r.s;o.push(`<rect x="${x}" y="${Y(90)}" width="${r.e-r.s}" height="4" fill="${P.ink}"/>`);}
   // cotas
   const bset=new Set([0,R(w.len)]);for(const m of ms.filter(m=>m.level!=='high'&&m.type!=='hueco')){bset.add(R(X(m.x,m.w)));bset.add(R(X(m.x,m.w)+m.w));}
   const bs=[...bset].sort((a,b)=>a-b);const yb=H+18;
   o.push(`<line x1="0" y1="${yb}" x2="${w.len}" y2="${yb}" stroke="${P.dim}" stroke-width=".7"/>`);
   for(let k=0;k<bs.length;k++){o.push(`<line x1="${bs[k]-3}" y1="${yb+3}" x2="${bs[k]+3}" y2="${yb-3}" stroke="${P.dim}" stroke-width="1.1"/>`);if(k&&bs[k]-bs[k-1]>=10)o.push(txt((bs[k]+bs[k-1])/2,yb-7,fmt(bs[k]-bs[k-1]),0,bs[k]-bs[k-1]<30?5.5:7,P.dim,font));}
-  o.push(txt(w.len/2,H+34,`Pared ${L(wi)} · ${fmt(w.len)} cm`,0,9,P.ink,font+' font-weight="600"'));
+  o.push(txt(w.len/2,H+34,`${w.isl?L(wi):'Pared '+L(wi)} · ${fmt(w.len)} cm`,0,9,P.ink,font+' font-weight="600"'));
   const hs=[0,90,145,215,H].filter((v,i,a)=>a.indexOf(v)===i&&v<=H);const xl=-14;
   o.push(`<line x1="${xl}" y1="${Y(0)}" x2="${xl}" y2="${Y(H)}" stroke="${P.dim}" stroke-width=".7"/>`);
   for(const h of hs){o.push(`<line x1="${xl-3}" y1="${Y(h)+3}" x2="${xl+3}" y2="${Y(h)-3}" stroke="${P.dim}" stroke-width="1.1"/>`+`<text x="${xl-5}" y="${Y(h)}" font-size="6.5" fill="${P.dim}" text-anchor="end" dominant-baseline="central" ${font}>${h}</text>`);}
   const vb=`${-padL} ${-padT} ${w.len+padL+padR} ${H+padT+padB}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"${exp?` width="${R((w.len+padL+padR)*3)}" height="${R((H+padT+padB)*3)}"`:''} role="img" aria-label="Alzado de la pared ${L(wi)}">${o.join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"${exp?` width="${R((w.len+padL+padR)*3)}" height="${R((H+padT+padB)*3)}"`:''} role="img" aria-label="Alzado de ${enRun(wi)}">${o.join('')}</svg>`;
 }
 
 /* ================= DXF ================= */
@@ -1353,11 +1438,12 @@ function dxf(){
   for(const w of g.walls) line(w.open?'ABIERTO':'MUROS',w.a,w.b);
   // contorno exterior
   const offs=g.walls.map(w=>({p:at(w,0,-T),u:w.u}));const outer=offs.map((o,i)=>{const p=offs[(i-1+offs.length)%offs.length];const det=p.u.x*o.u.y-p.u.y*o.u.x;if(Math.abs(det)<1e-6)return o.p;const t=((o.p.x-p.p.x)*o.u.y-(o.p.y-p.p.y)*o.u.x)/det;return {x:p.p.x+p.u.x*t,y:p.p.y+p.u.y*t};});
-  for(let i=0;i<outer.length;i++) if(!g.walls[i].open) line('MUROS',outer[i],outer[(i+1)%outer.length]);
-  for(const op of S.openings){const w=g.walls[op.wall];if(!w)continue;line('HUECOS',at(w,op.x),at(w,op.x,-T));line('HUECOS',at(w,op.x+op.w),at(w,op.x+op.w,-T));if(op.type==='puerta'){const c=at(w,op.x),lf=at(w,op.x,op.w),p1=at(w,op.x+op.w);line('HUECOS',c,lf);let a0=ang(c,lf),a1=ang(c,p1);if((a1-a0+360)%360>180)[a0,a1]=[a1,a0];arc('HUECOS',c,op.w,a0,a1);}text('HUECOS',at(w,op.x+op.w/2,-T-8),5,`${OPEN_T[op.type]} ${op.w}x${op.h}`,0);}
-  for(const m of S.modules){const w=g.walls[m.wall];if(!w||m.type==='hueco')continue;const dep=m.level==='high'?35:60;const layer=m.level==='high'?'MUEBLES_ALTOS':(m.level==='col'?'COLUMNAS':'MUEBLES_BAJOS');
+  for(let i=0;i<outer.length;i++) if(!g.runs[i].open) line('MUROS',outer[i],outer[(i+1)%outer.length]);
+  for(const op of S.openings){const w=g.runs[op.wall];if(!w)continue;line('HUECOS',at(w,op.x),at(w,op.x,-T));line('HUECOS',at(w,op.x+op.w),at(w,op.x+op.w,-T));if(op.type==='puerta'){const c=at(w,op.x),lf=at(w,op.x,op.w),p1=at(w,op.x+op.w);line('HUECOS',c,lf);let a0=ang(c,lf),a1=ang(c,p1);if((a1-a0+360)%360>180)[a0,a1]=[a1,a0];arc('HUECOS',c,op.w,a0,a1);}text('HUECOS',at(w,op.x+op.w/2,-T-8),5,`${OPEN_T[op.type]} ${op.w}x${op.h}`,0);}
+  for(const m of S.modules){const w=g.runs[m.wall];if(!w||m.type==='hueco')continue;const dep=m.level==='high'?35:60;const layer=m.level==='high'?'MUEBLES_ALTOS':(m.level==='col'?'COLUMNAS':'MUEBLES_BAJOS');
     poly(layer,[at(w,m.x),at(w,m.x+m.w),at(w,m.x+m.w,dep),at(w,m.x,dep)]);
     if(m.level!=='high')text('TEXTOS',at(w,m.x+m.w/2,dep/2),4,`${TYPES[m.type].k} ${m.w}`,-w.ang*180/Math.PI);}
+  for(const R of g.isl){poly('MUEBLES_BAJOS',islBody(R));text('TEXTOS',at(R,R.len/2,-ISL_BACK/2),4,`${L(R.i)} ${fmt(R.len)}`,-R.ang*180/Math.PI);}
   for(const w of g.walls)text('COTAS',at(w,w.len/2,-T-30),8,`${L(w.i)} ${fmt(w.len)}`,-w.ang*180/Math.PI);
   const layers=['MUROS','HUECOS','MUEBLES_BAJOS','MUEBLES_ALTOS','COLUMNAS','TEXTOS','COTAS','ABIERTO'];
   const head=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$INSUNITS','70','4','0','ENDSEC','0','SECTION','2','TABLES','0','TABLE','2','LAYER','70',String(layers.length)];
@@ -1372,6 +1458,7 @@ const DRAG={on:null,raf:0};
 function dragItem(key){
   const [k,id]=String(key).split(':');
   if(k==='m'){const m=S.modules.find(x=>x.id===id);return m&&m.type!=='hueco'?{kind:'m',o:m,w:m.w}:null;}
+  if(k==='i'){const o=S.islands.find(x=>x.id===id);return o?{kind:'i',o,w:0}:null;}
   if(k==='s'){const s=S.services.find(x=>x.id===id);return s?{kind:'s',o:s,w:0}:null;}
   return null;
 }
@@ -1379,8 +1466,14 @@ function dragItem(key){
 function dragAttr(key,label,pe='all'){return ` data-drag="${esc(key)}" tabindex="0" role="button" aria-label="${esc(label)}. Arrastra o usa las flechas para moverlo" pointer-events="${pe}"`;}
 // Coloca el elemento en la pared más cercana al punto p (cm de la planta). Devuelve true si ha cambiado.
 function placeAt(it,p,grab){
+  if(it.kind==='i'){ // isla: libre por la estancia; península: se desliza por su pared
+    const o=it.o;let x,y;
+    if(grab.att){const w=G.walls[grab.att.w.i];if(!w)return false;const q=at(w,clamp(toWall(w,p).x-grab.dx,60,Math.max(60,w.len-60)),0);x=q.x;y=q.y;}
+    else{x=p.x-grab.dx;y=p.y-grab.dy;}
+    x=r1(x);y=r1(y);if(x===o.x&&y===o.y)return false;o.x=x;o.y=y;o.auto=false;geom();return true;
+  }
   let best=null;
-  for(const w of G.walls){if(w.open)continue;const q=toWall(w,p);
+  for(const w of (it.kind==='m'?[...G.walls,...G.isl]:G.walls)){if(w.open)continue;const q=toWall(w,p);
     const x=clamp(q.x-grab,0,Math.max(0,w.len-it.w));
     const along=q.x<0?-q.x:q.x>w.len?q.x-w.len:0;
     const d=Math.abs(q.y-(it.kind==='m'?30:9))+along*2+(q.y<-15?60:0);
@@ -1396,14 +1489,17 @@ function placeAt(it,p,grab){
   const ch=it.o.wall!==best.w.i||Math.abs(it.o.x-x)>=0.05;
   it.o.wall=best.w.i;it.o.x=x;return ch;
 }
-function dragGrab(it,p){const w=G.walls[it.o.wall];return w?clamp(toWall(w,p).x-it.o.x,0,it.w):0;}
+function dragGrab(it,p){
+  if(it.kind==='i'){const R=G.isl[S.islands.indexOf(it.o)],a=R&&islAttach(R);return a?{att:a,dx:toWall(a.w,p).x-a.x0}:{dx:p.x-it.o.x,dy:p.y-it.o.y};}
+  const w=G.runs[it.o.wall];return w?clamp(toWall(w,p).x-it.o.x,0,it.w):0;}
 function svgPt(svg,e){const m=svg.getScreenCTM();if(!m)return null;const q=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return {x:q.x,y:q.y};}
 function dragFrame(){if(DRAG.raf)return;DRAG.raf=requestAnimationFrame(()=>{DRAG.raf=0;renderAll();});}
 function dragMove(p){const d=DRAG.on;if(!d||!p)return;if(!d.moved){touch();d.moved=true;document.body.classList.add('dragging');}if(placeAt(d.it,p,d.grab))dragFrame();}
 function dragDone(it,how){
   if(it.kind==='m'){it.o.lock=true;autoLayout();}
+  if(it.kind==='i'){autoLayout();renderAll();toast(`${L(100+S.islands.indexOf(it.o))} movida; los muebles se han recolocado.`,how==='key'?undefined:{label:'Deshacer',run:undo});return;}
   renderAll();
-  toast(it.kind==='m'?`${TYPES[it.o.type].n} fijado en la pared ${L(it.o.wall)} a ${fmt(it.o.x)} cm; el resto se ha recolocado.`:`${SERV_T[it.o.type].n} en la pared ${L(it.o.wall)} a ${fmt(it.o.x)} cm.`,how==='key'?undefined:{label:'Deshacer',run:undo});
+  toast(it.kind==='m'?`${TYPES[it.o.type].n} fijado en ${enRun(it.o.wall)} a ${fmt(it.o.x)} cm; el resto se ha recolocado.`:`${SERV_T[it.o.type].n} en la pared ${L(it.o.wall)} a ${fmt(it.o.x)} cm.`,how==='key'?undefined:{label:'Deshacer',run:undo});
 }
 function dragEnd(){
   const d=DRAG.on;DRAG.on=null;document.body.classList.remove('dragging');
@@ -1430,13 +1526,17 @@ document.addEventListener('pointercancel',()=>DRAG.on&&dragEnd());
 document.addEventListener('keydown',e=>{
   const el=e.target.closest?.('.svgbox [data-drag]');if(!el)return;
   const key=el.dataset.drag,box=el.closest('.svgbox').id,it=dragItem(key);if(!it)return;geom();
-  const w=G.walls[it.o.wall];if(!w)return;const st=e.shiftKey?10:1;let x=it.o.x,wall=it.o.wall;
+  if(it.kind==='i'){const d={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];if(!d)return;e.preventDefault();const k=e.shiftKey?10:1;
+    const R=G.isl[S.islands.indexOf(it.o)],g0=dragGrab(it,{x:it.o.x,y:it.o.y});touch();
+    const moved=g0.att?placeAt(it,at(g0.att.w,g0.att.x0+(d[0]+d[1])*k,0),{att:g0.att,dx:0}):placeAt(it,{x:it.o.x+d[0]*k,y:it.o.y+d[1]*k},{dx:0,dy:0});
+    if(moved){dragDone(it,'key');document.querySelector(`#${box} [data-drag="${CSS.escape(key)}"]`)?.focus();}return;}
+  const w=G.runs[it.o.wall];if(!w)return;const st=e.shiftKey?10:1;let x=it.o.x,wall=it.o.wall;
   if(e.key==='ArrowRight'||e.key==='ArrowUp')x+=st;
   else if(e.key==='ArrowLeft'||e.key==='ArrowDown')x-=st;
-  else if(e.key==='PageUp'||e.key==='PageDown'){const ws=G.walls.filter(v=>!v.open).map(v=>v.i);if(ws.length<2)return;const k=ws.indexOf(wall);wall=ws[(k+(e.key==='PageDown'?1:ws.length-1))%ws.length];}
+  else if(e.key==='PageUp'||e.key==='PageDown'){const ws=[...G.walls,...(it.kind==='m'?G.isl:[])].filter(v=>!v.open).map(v=>v.i);if(ws.length<2)return;const k=ws.indexOf(wall);wall=ws[(k+(e.key==='PageDown'?1:ws.length-1))%ws.length];}
   else return;
   e.preventDefault();
-  const nw=G.walls[wall];x=r1(clamp(x,0,Math.max(0,nw.len-it.w)));
+  const nw=G.runs[wall];x=r1(clamp(x,0,Math.max(0,nw.len-it.w)));
   if(x===it.o.x&&wall===it.o.wall)return;
   touch();it.o.x=x;it.o.wall=wall;dragDone(it,'key');
   document.querySelector(`#${box} [data-drag="${CSS.escape(key)}"]`)?.focus();
@@ -1450,16 +1550,18 @@ function budget(){
   const sum=f=>M.filter(f).reduce((s,m)=>s+m.w,0)/100;
   const cnt=t=>M.filter(m=>m.type===t).length;
   const lowML=sum(m=>m.level==='low'&&isMueble(m)), highML=sum(m=>m.level==='high'&&m.type!=='campana'&&isMueble(m));
-  const counterML=sum(m=>m.level==='low'&&m.type!=='hueco');
+  // La encimera de una isla cubre todo su largo y es un 40 % más ancha (barra).
+  const wallCounter=sum(m=>m.wall<100&&m.level==='low'&&m.type!=='hueco'), islLen=g.isl.reduce((s,R)=>s+R.len,0)/100;
+  const counterML=wallCounter+islLen*1.4;
   const hob=M.find(m=>m.type==='placa'||m.type==='placa_caj'), hood=M.find(m=>m.type==='campana');
   const openArea=S.openings.reduce((s,o)=>s+o.w*o.h,0)/1e4;
   const qty={
     bajo:lowML, alto:highML, col_nevera:cnt('nevera'), col_horno:cnt('horno_col'), cajonero:cnt('cajonero')+cnt('placa_caj'), rincon:cnt('rincon'), regleta:cnt('regleta')+2,
-    encimera:counterML, huecos:(cnt('fregadero')?1:0)+(hob?1:0), frontal:counterML*(S.design.uppers?0.55:0.6),
+    encimera:counterML, huecos:(cnt('fregadero')?1:0)+(hob?1:0), frontal:wallCounter*(S.design.uppers?0.55:0.6),
     placa60:hob&&hob.w<90?1:0, placa90:hob&&hob.w>=90?1:0, horno:(cnt('placa')+cnt('horno_col'))?1:0,
     campana60:hood&&hood.w<90?1:0, campana90:hood&&hood.w>=90?1:0, lavavajillas:cnt('lavavajillas'), frigo:cnt('nevera'), fregadero:cnt('fregadero')?1:0,
     montaje:M.filter(isMueble).length, fontaneria:1, electricidad:1, desmontaje:1,
-    pintura:Math.max(0,g.perim/100*S.height/100-openArea-counterML*0.6), suelo:g.area/1e4
+    pintura:Math.max(0,g.perim/100*S.height/100-openArea-wallCounter*0.6), suelo:g.area/1e4
   };
   const mf=1+S.margin/100;
   const lines=PRICE_DEFS.map(([k,cap,label,unit,def,byG])=>{
@@ -1509,9 +1611,9 @@ function renderSummary(){
   }
 }
 const checkLi=([k,t])=>`<li><span class="pill ${k}">${{good:'Bien',warn:'Revisar',bad:'Problema',info:'Nota'}[k]}</span><span>${esc(t)}</span></li>`;
-function wallOpts(sel,skipOpen){return G.walls.filter(w=>!skipOpen||!w.open).map(w=>`<option value="${w.i}"${w.i===sel?' selected':''}>${L(w.i)}</option>`).join('');}
+function wallOpts(sel,skipOpen,withIsl){return [...G.walls,...(withIsl?G.isl:[])].filter(w=>!skipOpen||!w.open).map(w=>`<option value="${w.i}"${w.i===sel?' selected':''}>${L(w.i)}</option>`).join('');}
 function openingIssues(o){
-  const w=G.walls[o.wall],bad=new Set();if(!w)return bad;
+  const w=G.runs[o.wall],bad=new Set();if(!w)return bad;
   if(o.x<-0.5)bad.add('x');if(o.x+o.w>w.len+0.5){bad.add('x');bad.add('w');}
   if(o.sill+o.h>S.height+0.5){bad.add('h');bad.add('sill');}
   for(const p of S.openings)if(p!==o&&p.wall===o.wall&&o.x<p.x+p.w-0.5&&p.x<o.x+o.w-0.5&&o.sill<p.sill+p.h&&p.sill<o.sill+o.h){bad.add('x');bad.add('w');}
@@ -1544,18 +1646,19 @@ function renderDiseno(){
   $('#d-fridge').checked=D.fridge;$('#d-dw').checked=D.dw;$('#d-uppers').checked=D.uppers;
   const all=$('#chk-all').checked, list=all?CHECKS:CHECKS.filter(c=>c[0]!=='good');
   $('#checks').innerHTML=list.map(checkLi).join('')||'<li><span class="pill good">Bien</span><span>Sin problemas ni avisos.</span></li>';
-  $('#mod-table').innerHTML=S.modules.map(m=>`<tr data-id="${esc(m.id)}"><td class="num"><b>${L(m.wall)}</b></td><td class="muted">${LVL_T[m.level]}</td><td><select data-k="type" aria-label="Tipo de módulo">${typeOptions(m.level,m.type)}</select></td><td class="r"><input type="number" step="0.5" data-k="x" value="${nv(m.x)}" aria-label="Distancia del módulo desde el inicio de la pared ${L(m.wall)}"></td><td class="r"><input type="number" step="0.5" data-k="w" value="${nv(m.w)}" aria-label="Ancho del módulo"></td><td><button class="lockbtn" data-lock aria-pressed="${m.lock}" aria-label="${m.lock?'Desbloquear':'Bloquear'} módulo">${m.lock?'🔒':'🔓'}</button></td><td><button class="btn sm ghost danger" data-del aria-label="Quitar módulo">Quitar</button></td></tr>`).join('')||`<tr><td colspan="7" class="muted">Sin módulos. Elige paredes y pulsa «Recalcular distribución».</td></tr>`;
+  $('#mod-table').innerHTML=S.modules.map(m=>`<tr data-id="${esc(m.id)}"><td class="num"><b>${L(m.wall)}</b></td><td class="muted">${LVL_T[m.level]}</td><td><select data-k="type" aria-label="Tipo de módulo">${typeOptions(m.level,m.type)}</select></td><td class="r"><input type="number" step="0.5" data-k="x" value="${nv(m.x)}" aria-label="Distancia del módulo desde el inicio de ${enRun(m.wall)}"></td><td class="r"><input type="number" step="0.5" data-k="w" value="${nv(m.w)}" aria-label="Ancho del módulo"></td><td><button class="lockbtn" data-lock aria-pressed="${m.lock}" aria-label="${m.lock?'Desbloquear':'Bloquear'} módulo">${m.lock?'🔒':'🔓'}</button></td><td><button class="btn sm ghost danger" data-del aria-label="Quitar módulo">Quitar</button></td></tr>`).join('')||`<tr><td colspan="7" class="muted">Sin módulos. Elige paredes y pulsa «Recalcular distribución».</td></tr>`;
   const nl=S.modules.filter(m=>m.lock).length;
   $('#mod-count').textContent=`${S.modules.length} piezas`+(nl?` · ${nl} bloqueada${nl>1?'s':''}`:'');
   $('#lock-note').textContent=nl?`Recalcular respeta ${nl} módulo${nl>1?'s':''} bloqueado${nl>1?'s':''}.`:'';
   $('#d-unlock').hidden=!nl;
-  const aw=$('#am-wall'),cur=aw.value;aw.innerHTML=wallOpts(+cur||D.walls[0]||0,true);
+  const aw=$('#am-wall'),cur=aw.value;aw.innerHTML=wallOpts(+cur||D.walls[0]||0,true,true);
+  $('#d-island').value=D.island;const io=S.islands[0];$('#isl-row').hidden=!io;if(io){if(document.activeElement!==$('#isl-len'))$('#isl-len').value=nv(io.len);$('#isl-rot').hidden=io.kind!=='isla';$('#isl-auto').hidden=!!io.auto;$('#isl-note').textContent=io.auto?'Colocada automáticamente.':'Colocada a mano: «Recalcular» la respeta.';}
   if(!$('#am-type').options.length)$('#am-type').innerHTML=typeOptions($('#am-level').value,'base');
   $('#design-svg').innerHTML=planSVG({mods:true,chain:true});
 }
 function renderPlanos(){
   $('#plan-svg').innerHTML=planSVG({mods:true,chain:true,title:(S.project.name||'Cocina')+' · Planta de montaje · cotas en cm'});
-  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>i<G.n&&!G.walls[i].open).sort((a,b)=>a-b);
+  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>G.runs[i]&&!G.runs[i].open).sort((a,b)=>a-b);
   $('#elevs').innerHTML=ws.map(i=>`<div class="svgbox">${elevSVG(i)}</div>`).join('')||'<p class="muted">Añade muebles en «Diseño» para ver los alzados.</p>';
 }
 function renderPresupuesto(){
@@ -1691,8 +1794,8 @@ $('#wall-table').addEventListener('change',e=>{const t=e.target;
   if(t.dataset.open!==undefined){touch();const i=+t.dataset.open;const set=new Set(S.shape.open);t.checked?set.add(i):set.delete(i);S.shape.open=[...set];fixRefs();changed({relayout:true});}});
 // Mantiene huecos y tomas dentro de su pared tras un cambio de medidas.
 function fitOpenings(){geom();let n=0;
-  for(const o of S.openings){const w=G.walls[o.wall];if(!w)continue;const w0=o.w,x0=o.x;o.w=Math.min(o.w,w.len);o.x=clamp(o.x,0,Math.max(0,w.len-o.w));if(o.w!==w0||o.x!==x0)n++;}
-  for(const s of S.services){const w=G.walls[s.wall];if(!w)continue;const x0=s.x;s.x=clamp(s.x,0,w.len);if(s.x!==x0)n++;}
+  for(const o of S.openings){const w=G.runs[o.wall];if(!w)continue;const w0=o.w,x0=o.x;o.w=Math.min(o.w,w.len);o.x=clamp(o.x,0,Math.max(0,w.len-o.w));if(o.w!==w0||o.x!==x0)n++;}
+  for(const s of S.services){const w=G.runs[s.wall];if(!w)continue;const x0=s.x;s.x=clamp(s.x,0,w.len);if(s.x!==x0)n++;}
   if(n)setTimeout(()=>toast(`${n} hueco${n>1?'s':''} o toma${n>1?'s':''} se ha${n>1?'n':''} ajustado a la nueva medida de la pared.`),300);}
 function bindRowTable(sel,list){
   $(sel).addEventListener('change',e=>{const tr=e.target.closest('tr[data-id]');if(!tr)return;const it=S[list].find(x=>x.id===tr.dataset.id);const k=e.target.dataset.k;if(!it||!k)return;
@@ -1700,16 +1803,16 @@ function bindRowTable(sel,list){
     if(k==='type')it.type=v;
     else if(k==='h'&&list==='services'){if(v.trim()==='')delete it.h;else it.h=num(v,0,0,400);}
     else{it[k]=num(v,it[k]??0,k==='wall'?0:-1e4,1e4);if(k==='wall')it.wall=clamp(Math.round(it.wall),0,G.n-1);}
-    const w=G.walls[it.wall];
+    const w=G.runs[it.wall];
     if(list==='openings'&&w){const before=JSON.stringify(it);it.w=clamp(it.w,10,w.len);it.x=clamp(it.x,0,Math.max(0,w.len-it.w));it.h=clamp(it.h,10,400);it.sill=clamp(it.sill,0,390);if(JSON.stringify(it)!==before)toast('Valor ajustado para que el hueco quepa en la pared '+L(it.wall)+'.');}
     if(list==='services'&&w){const x0=it.x;it.x=clamp(it.x,0,w.len);if(it.x!==x0)toast('La toma se ha ajustado a la longitud de la pared.');}
     changed({relayout:true});});
   $(sel).addEventListener('click',e=>{if(!e.target.matches('[data-del]'))return;const tr=e.target.closest('tr[data-id]');touch();S[list]=S[list].filter(x=>x.id!==tr.dataset.id);changed({relayout:true});toast('Quitado',{label:'Deshacer',run:undo});});
 }
 bindRowTable('#open-table','openings');bindRowTable('#serv-table','services');
-const firstWall=()=>S.design.walls.find(i=>G.walls[i]&&!G.walls[i].open)??G.walls.find(w=>!w.open)?.i??0;
-$('#add-open').addEventListener('click',()=>{touch();const wi=firstWall(),w=G.walls[wi];S.openings.push({id:uid(),type:'ventana',wall:wi,x:r1(Math.max(0,(w.len-100)/2)),w:Math.min(100,w.len),h:120,sill:100});changed({relayout:true});});
-$('#add-serv').addEventListener('click',()=>{touch();const wi=firstWall();S.services.push({id:uid(),type:'agua',wall:wi,x:r1(G.walls[wi].len/2)});changed({relayout:true});});
+const firstWall=()=>S.design.walls.find(i=>G.runs[i]&&!G.runs[i].open)??G.walls.find(w=>!w.open)?.i??0;
+$('#add-open').addEventListener('click',()=>{touch();const wi=firstWall(),w=G.runs[wi];S.openings.push({id:uid(),type:'ventana',wall:wi,x:r1(Math.max(0,(w.len-100)/2)),w:Math.min(100,w.len),h:120,sill:100});changed({relayout:true});});
+$('#add-serv').addEventListener('click',()=>{touch();const wi=firstWall();S.services.push({id:uid(),type:'agua',wall:wi,x:r1(G.runs[wi].len/2)});changed({relayout:true});});
 
 /* ---- diseño ---- */
 $('#wallpick').addEventListener('change',()=>{touch();S.design.walls=$$('#wallpick input:checked').map(i=>+i.value);changed({relayout:true});});
@@ -1717,10 +1820,15 @@ $('#layout-presets').addEventListener('click',e=>{const p=e.target.dataset.prese
   const closed=G.walls.filter(w=>!w.open);if(!closed.length)return;
   const longest=[...closed].sort((a,b)=>b.len-a.len)[0].i, n=G.n, nx=k=>(longest+k+n)%n;
   touch();
-  S.design.walls=(p==='lineal'?[longest]:p==='L'?[longest,nx(1)]:p==='U'?[nx(-1),longest,nx(1)]:[longest,nx(Math.floor(n/2))]).filter(i=>!G.walls[i].open);
+  S.design.walls=(p==='lineal'?[longest]:p==='L'?[longest,nx(1)]:p==='U'?[nx(-1),longest,nx(1)]:[longest,nx(Math.floor(n/2))]).filter(i=>!G.runs[i].open);
   changed({relayout:true});});
 for(const [id,k,isNum] of [['#d-sinkW','sinkW',1],['#d-hobW','hobW',1],['#d-oven','oven',0],['#d-gama','gama',0]]) $(id).addEventListener('change',e=>{touch();S.design[k]=isNum?+e.target.value:e.target.value;changed({relayout:k!=='gama'});});
 for(const [id,k] of [['#d-fridge','fridge'],['#d-dw','dw'],['#d-uppers','uppers']]) $(id).addEventListener('change',e=>{touch();S.design[k]=e.target.checked;changed({relayout:true});});
+$('#d-island').addEventListener('change',e=>{touch();S.design.island=e.target.value;S.islands=[];S.modules=S.modules.filter(m=>m.wall<100);changed({relayout:true});
+  if(S.design.island!=='none'&&!S.islands.length)toast(`No cabe una ${S.design.island==='isla'?'isla':'península'} con pasos de 90 cm. Prueba con otras paredes o con menos muebles bloqueados.`);});
+$('#isl-len').addEventListener('change',e=>{const o=S.islands[0];if(!o)return;touch();o.len=num(e.target.value,o.len,60,400);o.auto=false;changed({relayout:true});});
+$('#isl-rot').addEventListener('click',()=>{const o=S.islands[0],R=G.isl[0];if(!o||!R)return;touch();const c=at(R,R.len/2,18);o.ang=((o.ang+90)%360+360)%360;geom();const N=G.isl[0];o.x=r1(c.x-N.u.x*o.len/2-N.n.x*18);o.y=r1(c.y-N.u.y*o.len/2-N.n.y*18);o.auto=false;changed({relayout:true});});
+$('#isl-auto').addEventListener('click',()=>{const o=S.islands[0];if(!o)return;touch();o.auto=true;changed({relayout:true});toast('Isla recolocada automáticamente',{label:'Deshacer',run:undo});});
 $('#d-auto').addEventListener('click',()=>{touch();autoLayout();renderAll();const n=S.modules.filter(m=>m.lock).length;toast(n?`Distribución recalculada respetando ${n} módulo${n>1?'s':''} bloqueado${n>1?'s':''}`:'Distribución recalculada',{label:'Deshacer',run:undo});});
 $('#d-unlock').addEventListener('click',()=>{touch();S.modules.forEach(m=>m.lock=false);S.modules=S.modules.filter(m=>m.type!=='hueco');autoLayout();renderAll();toast('Módulos desbloqueados y distribución recalculada',{label:'Deshacer',run:undo});});
 $('#chk-all').addEventListener('change',renderDiseno);
@@ -1735,12 +1843,13 @@ $('#mod-table').addEventListener('click',e=>{const tr=e.target.closest('tr[data-
   m.type='hueco';m.lock=true;renderAll();toast('Módulo quitado. Queda un hueco libre; quítalo también si quieres que se rellene.',{label:'Deshacer',run:undo});});
 $('#am-level').addEventListener('change',e=>{$('#am-type').innerHTML=typeOptions(e.target.value,e.target.value==='high'?'alto':e.target.value==='col'?'nevera':'base');});
 $('#am-add').addEventListener('click',()=>{
-  const wall=+$('#am-wall').value, level=$('#am-level').value, type=$('#am-type').value, w=G.walls[wall];
+  const wall=+$('#am-wall').value, level=$('#am-level').value, type=$('#am-type').value, w=G.runs[wall];
   const x=num($('#am-x').value,0,0,3000), wd=num($('#am-w').value,60,1,400), msg=$('#am-msg');
   if(!w||w.open){msg.textContent='Elige una pared con muro.';return;}
-  if(x+wd>w.len+0.5){msg.textContent=`No cabe: la pared ${L(wall)} mide ${fmt(w.len)} cm.`;return;}
+  if(w.isl&&level!=='low'){msg.textContent='En una isla solo caben muebles bajos.';return;}
+  if(x+wd>w.len+0.5){msg.textContent=`No cabe: ${enRun(wall)} mide ${fmt(w.len)} cm.`;return;}
   touch();S.modules.push({id:uid(),type,level,wall,x:r1(x),w:r1(wd),lock:true});
-  if(!S.design.walls.includes(wall))S.design.walls.push(wall);
+  if(wall<100&&!S.design.walls.includes(wall))S.design.walls.push(wall);
   msg.textContent='';renderAll();
   const clash=CHECKS.find(c=>c[0]==='bad'&&/se solapan/.test(c[1]));toast(clash?'Módulo añadido. Ojo: se solapa con otro; pulsa «Recalcular» para recolocar los no bloqueados.':'Módulo añadido y bloqueado',{label:'Deshacer',run:undo});});
 
@@ -2167,8 +2276,8 @@ const three={ready:false,
   bg(){const css=getComputedStyle(document.documentElement);return new THREE.Color(css.getPropertyValue('--surface-2').trim()||'#f4f6f7');},
   view(kind){if(!this.ready)return;this.mode=kind;const g=G,cx=(g.minx+g.maxx)/200,cz=(g.miny+g.maxy)/200,sz=Math.max(g.maxx-g.minx,g.maxy-g.miny)/100;
     const target=new THREE.Vector3(cx,0.9,cz);
-    if(kind==='front'){const w=g.walls[S.design.walls[0]??0];const c=at(w,w.len/2,Math.min(330,(Math.max(g.maxx-g.minx,g.maxy-g.miny))*0.95));const tc=at(w,w.len/2,0);this.cam.position.set(c.x/100,1.5,c.y/100);target.set(tc.x/100,1.2,tc.y/100);}
-    else{let v={x:0,y:0};for(const i of S.design.walls){v.x-=g.walls[i].n.x;v.y-=g.walls[i].n.y;}if(Math.hypot(v.x,v.y)<0.1)v={x:-0.7,y:-0.7};const l=Math.hypot(v.x,v.y);this.cam.position.set(cx-v.x/l*sz*0.95,sz*0.8+1.4,cz-v.y/l*sz*0.95);}
+    if(kind==='front'){const w=g.runs[S.design.walls[0]??0];const c=at(w,w.len/2,Math.min(330,(Math.max(g.maxx-g.minx,g.maxy-g.miny))*0.95));const tc=at(w,w.len/2,0);this.cam.position.set(c.x/100,1.5,c.y/100);target.set(tc.x/100,1.2,tc.y/100);}
+    else{let v={x:0,y:0};for(const i of S.design.walls){v.x-=g.runs[i].n.x;v.y-=g.runs[i].n.y;}if(Math.hypot(v.x,v.y)<0.1)v={x:-0.7,y:-0.7};const l=Math.hypot(v.x,v.y);this.cam.position.set(cx-v.x/l*sz*0.95,sz*0.8+1.4,cz-v.y/l*sz*0.95);}
     this.ctl?(this.ctl.target.copy(target),this.ctl.update()):this.cam.lookAt(target);},
   hideWalls(){const c=this.cam.position;for(const w of this.walls||[]){const vis=((c.x*100-w.mx)*w.nx+(c.z*100-w.my)*w.ny)>0;w.objs.forEach(o=>o.visible=vis);}},
   rebuild(){
@@ -2203,7 +2312,7 @@ const three={ready:false,
       if(parts){let y=y1;for(const h of parts){out.push(box(w,x0+gap,x1-gap,dep,dep+1.8,y-h+gap,y-gap,m));out.push(box(w,(x0+x1)/2-10,(x0+x1)/2+10,dep+1.8,dep+3,y-5.5,y-4.5,M.steel,false));y-=h;}}
       else{const n=(x1-x0)>60?2:1;for(let k=0;k<n;k++){const a=x0+(x1-x0)*k/n,b=x0+(x1-x0)*(k+1)/n;out.push(box(w,a+gap,b-gap,dep,dep+1.8,y0+gap,y1-gap,m));const hx=n===2?(k===0?b-4:a+4):b-4;const hy=y1>140?[y0+4,y0+22]:[y1-22,y1-4];out.push(box(w,hx-.5,hx+.5,dep+1.8,dep+3,hy[0],hy[1],M.steel,false));}}
       return out;};
-    for(const mo of S.modules){const w=g.walls[mo.wall];if(!w||w.open||mo.type==='hueco')continue;const x0=mo.x,x1=mo.x+mo.w;this._tag='m:'+mo.id;
+    for(const mo of S.modules){const w=g.runs[mo.wall];if(!w||w.open||mo.type==='hueco')continue;const x0=mo.x,x1=mo.x+mo.w;this._tag='m:'+mo.id;
       if(mo.type==='electro'){box(w,x0+1,x1-1,1,58,1,85,M.carc);continue;}
       const highObjs=[];
       if(mo.level==='low'){box(w,x0+.5,x1-.5,0,52,0,10,M.plinth);box(w,x0,x1,0,58,10,86,M.carc);
@@ -2227,7 +2336,7 @@ const three={ready:false,
     this._tag=null;
     // instalaciones: marcas siempre visibles para poder moverlas (no salen en la imagen exportada)
     this.markers=[];const PX=pal(true);
-    for(const s of S.services){const w=g.walls[s.wall];if(!w||w.open)continue;const h=s.h??SERV_H[s.type];
+    for(const s of S.services){const w=g.runs[s.wall];if(!w||w.open)continue;const h=s.h??SERV_H[s.type];
       const m=track(new THREE.MeshBasicMaterial({color:new THREE.Color(PX[SERV_T[s.type].c.replace('--','')]),depthTest:false,transparent:true,opacity:.9}));
       this._tag='s:'+s.id;const mk=box(w,s.x-6,s.x+6,0,2,h-6,h+6,m,false);this._tag=null;mk.renderOrder=10;this.markers.push(mk);
       const wr=this.walls[w.i];wr&&wr.objs.push(mk);}
@@ -2335,7 +2444,7 @@ async function buildPDF(){
   const imgPage=async(title,png)=>{doc.addPage('a4','landscape');set(12,'bold');doc.text(title,M,15);set(8,'normal',muted);doc.text(`${S.project.name||'Cocina'} · cotas en cm · ${q.number}`,LW-M,15,{align:'right'});
     const mw=LW-2*M, mh=LH-30, k=Math.min(mw/png.w,mh/png.h);doc.addImage(png.data,png.type||'PNG',M+(mw-png.w*k)/2,22,png.w*k,png.h*k,undefined,'FAST');};
   await imgPage('Planta de montaje',await svgToPng(planSVG({exp:true,mods:true,chain:true}),2400));
-  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>i<G.n&&!G.walls[i].open).sort((a,b)=>a-b);
+  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>G.runs[i]&&!G.runs[i].open).sort((a,b)=>a-b);
   for(const i of ws) await imgPage(`Alzado de la pared ${L(i)}`,await svgToPng(elevSVG(i,true),2000));
   const r=await renderPNG();
   if(r){const url=URL.createObjectURL(r);const img=await loadImg(url);URL.revokeObjectURL(url);const cv=document.createElement('canvas');cv.width=img.naturalWidth;cv.height=img.naturalHeight;const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0);
@@ -2362,7 +2471,7 @@ $('#btn-zip').addEventListener('click',async e=>{
     geom();const z=new JSZip(),s=slug();
     z.file('planta.svg',planSVG({exp:true,mods:true,chain:true,title:(S.project.name||'Cocina')+' · Planta · cm'}));
     z.file('planta.dxf',dxf());
-    for(const i of [...new Set(S.modules.map(m=>m.wall))].sort((a,b)=>a-b)) if(G.walls[i]&&!G.walls[i].open) z.file(`alzado-${L(i)}.svg`,elevSVG(i,true));
+    for(const i of [...new Set(S.modules.map(m=>m.wall))].sort((a,b)=>a-b)) if(G.runs[i]&&!G.runs[i].open) z.file(`alzado-${L(i)}.svg`,elevSVG(i,true));
     z.file('presupuesto-cliente.csv',budgetCSV());
     z.file('interno/presupuesto-interno.csv',budgetCSVInternal());
     try{z.file(`presupuesto-${S.quote.number||'borrador'}.pdf`,await buildPDF());}catch(err){z.file('LEEME.txt','No se ha podido generar el PDF: '+(err.message||err));}

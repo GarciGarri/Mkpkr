@@ -7,7 +7,9 @@ const fmt=(n,d=0)=>Number(n).toLocaleString('es-ES',{minimumFractionDigits:d,max
 function eur(n){const v=r2(Number(n)||0);const [i,d]=Math.abs(v).toFixed(2).split('.');return (v<0?'−':'')+i.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+d+' €';}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,9);
-const L=i=>String.fromCharCode(65+i);
+// Letra de la pared; las islas y penínsulas (índice 100 en adelante) se nombran.
+const L=i=>i>=100?((typeof S!=='undefined'&&S?.islands?.[i-100]?.kind==='peninsula'?'Península':'Isla')+(i>100?' '+(i-99):'')):String.fromCharCode(65+i);
+const enRun=i=>i>=100?'la '+L(i).toLowerCase():'la pared '+L(i);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // Conversión segura de datos externos
 const num=(v,def=0,min=-Infinity,max=Infinity)=>{const n=typeof v==='number'?v:(typeof v==='string'&&v.trim()!==''?Number(v):NaN);return Number.isFinite(n)?clamp(n,min,max):def;};

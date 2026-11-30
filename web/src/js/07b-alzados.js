@@ -1,6 +1,6 @@
 /* ================= SVG: alzados ================= */
 function elevSVG(wi,exp=false){
-  const g=G, w=g.walls[wi], P=pal(exp), H=S.height, padL=46,padR=16,padT=22,padB=44;
+  const g=G, w=g.runs[wi], P=pal(exp), H=S.height, padL=46,padR=16,padT=22,padB=44;
   const font=exp?'font-family="Arial, Helvetica, sans-serif"':'font-family="var(--f-mono)"';
   const X=(x,wd=0)=>w.flip?w.len-x-wd:x, Y=y=>H-y;
   const o=[];
@@ -37,17 +37,18 @@ function elevSVG(wi,exp=false){
   }
   // encimera
   const lows=ms.filter(m=>m.level==='low'&&m.type!=='hueco').sort((a,b)=>a.x-b.x);let runs=[],r=null;for(const m of lows){if(r&&Math.abs(r.e-m.x)<1)r.e=m.x+m.w;else{r={s:m.x,e:m.x+m.w};runs.push(r);}}
+  if(w.isl)runs=[{s:0,e:w.len}];
   for(const r of runs){const x=w.flip?w.len-r.e:r.s;o.push(`<rect x="${x}" y="${Y(90)}" width="${r.e-r.s}" height="4" fill="${P.ink}"/>`);}
   // cotas
   const bset=new Set([0,R(w.len)]);for(const m of ms.filter(m=>m.level!=='high'&&m.type!=='hueco')){bset.add(R(X(m.x,m.w)));bset.add(R(X(m.x,m.w)+m.w));}
   const bs=[...bset].sort((a,b)=>a-b);const yb=H+18;
   o.push(`<line x1="0" y1="${yb}" x2="${w.len}" y2="${yb}" stroke="${P.dim}" stroke-width=".7"/>`);
   for(let k=0;k<bs.length;k++){o.push(`<line x1="${bs[k]-3}" y1="${yb+3}" x2="${bs[k]+3}" y2="${yb-3}" stroke="${P.dim}" stroke-width="1.1"/>`);if(k&&bs[k]-bs[k-1]>=10)o.push(txt((bs[k]+bs[k-1])/2,yb-7,fmt(bs[k]-bs[k-1]),0,bs[k]-bs[k-1]<30?5.5:7,P.dim,font));}
-  o.push(txt(w.len/2,H+34,`Pared ${L(wi)} · ${fmt(w.len)} cm`,0,9,P.ink,font+' font-weight="600"'));
+  o.push(txt(w.len/2,H+34,`${w.isl?L(wi):'Pared '+L(wi)} · ${fmt(w.len)} cm`,0,9,P.ink,font+' font-weight="600"'));
   const hs=[0,90,145,215,H].filter((v,i,a)=>a.indexOf(v)===i&&v<=H);const xl=-14;
   o.push(`<line x1="${xl}" y1="${Y(0)}" x2="${xl}" y2="${Y(H)}" stroke="${P.dim}" stroke-width=".7"/>`);
   for(const h of hs){o.push(`<line x1="${xl-3}" y1="${Y(h)+3}" x2="${xl+3}" y2="${Y(h)-3}" stroke="${P.dim}" stroke-width="1.1"/>`+`<text x="${xl-5}" y="${Y(h)}" font-size="6.5" fill="${P.dim}" text-anchor="end" dominant-baseline="central" ${font}>${h}</text>`);}
   const vb=`${-padL} ${-padT} ${w.len+padL+padR} ${H+padT+padB}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"${exp?` width="${R((w.len+padL+padR)*3)}" height="${R((H+padT+padB)*3)}"`:''} role="img" aria-label="Alzado de la pared ${L(wi)}">${o.join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"${exp?` width="${R((w.len+padL+padR)*3)}" height="${R((H+padT+padB)*3)}"`:''} role="img" aria-label="Alzado de ${enRun(wi)}">${o.join('')}</svg>`;
 }
 

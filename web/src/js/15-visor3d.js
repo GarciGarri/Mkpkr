@@ -31,8 +31,8 @@ const three={ready:false,
   bg(){const css=getComputedStyle(document.documentElement);return new THREE.Color(css.getPropertyValue('--surface-2').trim()||'#f4f6f7');},
   view(kind){if(!this.ready)return;this.mode=kind;const g=G,cx=(g.minx+g.maxx)/200,cz=(g.miny+g.maxy)/200,sz=Math.max(g.maxx-g.minx,g.maxy-g.miny)/100;
     const target=new THREE.Vector3(cx,0.9,cz);
-    if(kind==='front'){const w=g.walls[S.design.walls[0]??0];const c=at(w,w.len/2,Math.min(330,(Math.max(g.maxx-g.minx,g.maxy-g.miny))*0.95));const tc=at(w,w.len/2,0);this.cam.position.set(c.x/100,1.5,c.y/100);target.set(tc.x/100,1.2,tc.y/100);}
-    else{let v={x:0,y:0};for(const i of S.design.walls){v.x-=g.walls[i].n.x;v.y-=g.walls[i].n.y;}if(Math.hypot(v.x,v.y)<0.1)v={x:-0.7,y:-0.7};const l=Math.hypot(v.x,v.y);this.cam.position.set(cx-v.x/l*sz*0.95,sz*0.8+1.4,cz-v.y/l*sz*0.95);}
+    if(kind==='front'){const w=g.runs[S.design.walls[0]??0];const c=at(w,w.len/2,Math.min(330,(Math.max(g.maxx-g.minx,g.maxy-g.miny))*0.95));const tc=at(w,w.len/2,0);this.cam.position.set(c.x/100,1.5,c.y/100);target.set(tc.x/100,1.2,tc.y/100);}
+    else{let v={x:0,y:0};for(const i of S.design.walls){v.x-=g.runs[i].n.x;v.y-=g.runs[i].n.y;}if(Math.hypot(v.x,v.y)<0.1)v={x:-0.7,y:-0.7};const l=Math.hypot(v.x,v.y);this.cam.position.set(cx-v.x/l*sz*0.95,sz*0.8+1.4,cz-v.y/l*sz*0.95);}
     this.ctl?(this.ctl.target.copy(target),this.ctl.update()):this.cam.lookAt(target);},
   hideWalls(){const c=this.cam.position;for(const w of this.walls||[]){const vis=((c.x*100-w.mx)*w.nx+(c.z*100-w.my)*w.ny)>0;w.objs.forEach(o=>o.visible=vis);}},
   rebuild(){
@@ -67,7 +67,7 @@ const three={ready:false,
       if(parts){let y=y1;for(const h of parts){out.push(box(w,x0+gap,x1-gap,dep,dep+1.8,y-h+gap,y-gap,m));out.push(box(w,(x0+x1)/2-10,(x0+x1)/2+10,dep+1.8,dep+3,y-5.5,y-4.5,M.steel,false));y-=h;}}
       else{const n=(x1-x0)>60?2:1;for(let k=0;k<n;k++){const a=x0+(x1-x0)*k/n,b=x0+(x1-x0)*(k+1)/n;out.push(box(w,a+gap,b-gap,dep,dep+1.8,y0+gap,y1-gap,m));const hx=n===2?(k===0?b-4:a+4):b-4;const hy=y1>140?[y0+4,y0+22]:[y1-22,y1-4];out.push(box(w,hx-.5,hx+.5,dep+1.8,dep+3,hy[0],hy[1],M.steel,false));}}
       return out;};
-    for(const mo of S.modules){const w=g.walls[mo.wall];if(!w||w.open||mo.type==='hueco')continue;const x0=mo.x,x1=mo.x+mo.w;this._tag='m:'+mo.id;
+    for(const mo of S.modules){const w=g.runs[mo.wall];if(!w||w.open||mo.type==='hueco')continue;const x0=mo.x,x1=mo.x+mo.w;this._tag='m:'+mo.id;
       if(mo.type==='electro'){box(w,x0+1,x1-1,1,58,1,85,M.carc);continue;}
       const highObjs=[];
       if(mo.level==='low'){box(w,x0+.5,x1-.5,0,52,0,10,M.plinth);box(w,x0,x1,0,58,10,86,M.carc);
@@ -91,7 +91,7 @@ const three={ready:false,
     this._tag=null;
     // instalaciones: marcas siempre visibles para poder moverlas (no salen en la imagen exportada)
     this.markers=[];const PX=pal(true);
-    for(const s of S.services){const w=g.walls[s.wall];if(!w||w.open)continue;const h=s.h??SERV_H[s.type];
+    for(const s of S.services){const w=g.runs[s.wall];if(!w||w.open)continue;const h=s.h??SERV_H[s.type];
       const m=track(new THREE.MeshBasicMaterial({color:new THREE.Color(PX[SERV_T[s.type].c.replace('--','')]),depthTest:false,transparent:true,opacity:.9}));
       this._tag='s:'+s.id;const mk=box(w,s.x-6,s.x+6,0,2,h-6,h+6,m,false);this._tag=null;mk.renderOrder=10;this.markers.push(mk);
       const wr=this.walls[w.i];wr&&wr.objs.push(mk);}

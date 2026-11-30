@@ -20,9 +20,9 @@ function renderSummary(){
   }
 }
 const checkLi=([k,t])=>`<li><span class="pill ${k}">${{good:'Bien',warn:'Revisar',bad:'Problema',info:'Nota'}[k]}</span><span>${esc(t)}</span></li>`;
-function wallOpts(sel,skipOpen){return G.walls.filter(w=>!skipOpen||!w.open).map(w=>`<option value="${w.i}"${w.i===sel?' selected':''}>${L(w.i)}</option>`).join('');}
+function wallOpts(sel,skipOpen,withIsl){return [...G.walls,...(withIsl?G.isl:[])].filter(w=>!skipOpen||!w.open).map(w=>`<option value="${w.i}"${w.i===sel?' selected':''}>${L(w.i)}</option>`).join('');}
 function openingIssues(o){
-  const w=G.walls[o.wall],bad=new Set();if(!w)return bad;
+  const w=G.runs[o.wall],bad=new Set();if(!w)return bad;
   if(o.x<-0.5)bad.add('x');if(o.x+o.w>w.len+0.5){bad.add('x');bad.add('w');}
   if(o.sill+o.h>S.height+0.5){bad.add('h');bad.add('sill');}
   for(const p of S.openings)if(p!==o&&p.wall===o.wall&&o.x<p.x+p.w-0.5&&p.x<o.x+o.w-0.5&&o.sill<p.sill+p.h&&p.sill<o.sill+o.h){bad.add('x');bad.add('w');}
@@ -55,18 +55,19 @@ function renderDiseno(){
   $('#d-fridge').checked=D.fridge;$('#d-dw').checked=D.dw;$('#d-uppers').checked=D.uppers;
   const all=$('#chk-all').checked, list=all?CHECKS:CHECKS.filter(c=>c[0]!=='good');
   $('#checks').innerHTML=list.map(checkLi).join('')||'<li><span class="pill good">Bien</span><span>Sin problemas ni avisos.</span></li>';
-  $('#mod-table').innerHTML=S.modules.map(m=>`<tr data-id="${esc(m.id)}"><td class="num"><b>${L(m.wall)}</b></td><td class="muted">${LVL_T[m.level]}</td><td><select data-k="type" aria-label="Tipo de módulo">${typeOptions(m.level,m.type)}</select></td><td class="r"><input type="number" step="0.5" data-k="x" value="${nv(m.x)}" aria-label="Distancia del módulo desde el inicio de la pared ${L(m.wall)}"></td><td class="r"><input type="number" step="0.5" data-k="w" value="${nv(m.w)}" aria-label="Ancho del módulo"></td><td><button class="lockbtn" data-lock aria-pressed="${m.lock}" aria-label="${m.lock?'Desbloquear':'Bloquear'} módulo">${m.lock?'🔒':'🔓'}</button></td><td><button class="btn sm ghost danger" data-del aria-label="Quitar módulo">Quitar</button></td></tr>`).join('')||`<tr><td colspan="7" class="muted">Sin módulos. Elige paredes y pulsa «Recalcular distribución».</td></tr>`;
+  $('#mod-table').innerHTML=S.modules.map(m=>`<tr data-id="${esc(m.id)}"><td class="num"><b>${L(m.wall)}</b></td><td class="muted">${LVL_T[m.level]}</td><td><select data-k="type" aria-label="Tipo de módulo">${typeOptions(m.level,m.type)}</select></td><td class="r"><input type="number" step="0.5" data-k="x" value="${nv(m.x)}" aria-label="Distancia del módulo desde el inicio de ${enRun(m.wall)}"></td><td class="r"><input type="number" step="0.5" data-k="w" value="${nv(m.w)}" aria-label="Ancho del módulo"></td><td><button class="lockbtn" data-lock aria-pressed="${m.lock}" aria-label="${m.lock?'Desbloquear':'Bloquear'} módulo">${m.lock?'🔒':'🔓'}</button></td><td><button class="btn sm ghost danger" data-del aria-label="Quitar módulo">Quitar</button></td></tr>`).join('')||`<tr><td colspan="7" class="muted">Sin módulos. Elige paredes y pulsa «Recalcular distribución».</td></tr>`;
   const nl=S.modules.filter(m=>m.lock).length;
   $('#mod-count').textContent=`${S.modules.length} piezas`+(nl?` · ${nl} bloqueada${nl>1?'s':''}`:'');
   $('#lock-note').textContent=nl?`Recalcular respeta ${nl} módulo${nl>1?'s':''} bloqueado${nl>1?'s':''}.`:'';
   $('#d-unlock').hidden=!nl;
-  const aw=$('#am-wall'),cur=aw.value;aw.innerHTML=wallOpts(+cur||D.walls[0]||0,true);
+  const aw=$('#am-wall'),cur=aw.value;aw.innerHTML=wallOpts(+cur||D.walls[0]||0,true,true);
+  $('#d-island').value=D.island;const io=S.islands[0];$('#isl-row').hidden=!io;if(io){if(document.activeElement!==$('#isl-len'))$('#isl-len').value=nv(io.len);$('#isl-rot').hidden=io.kind!=='isla';$('#isl-auto').hidden=!!io.auto;$('#isl-note').textContent=io.auto?'Colocada automáticamente.':'Colocada a mano: «Recalcular» la respeta.';}
   if(!$('#am-type').options.length)$('#am-type').innerHTML=typeOptions($('#am-level').value,'base');
   $('#design-svg').innerHTML=planSVG({mods:true,chain:true});
 }
 function renderPlanos(){
   $('#plan-svg').innerHTML=planSVG({mods:true,chain:true,title:(S.project.name||'Cocina')+' · Planta de montaje · cotas en cm'});
-  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>i<G.n&&!G.walls[i].open).sort((a,b)=>a-b);
+  const ws=[...new Set([...S.design.walls,...S.modules.map(m=>m.wall)])].filter(i=>G.runs[i]&&!G.runs[i].open).sort((a,b)=>a-b);
   $('#elevs').innerHTML=ws.map(i=>`<div class="svgbox">${elevSVG(i)}</div>`).join('')||'<p class="muted">Añade muebles en «Diseño» para ver los alzados.</p>';
 }
 function renderPresupuesto(){

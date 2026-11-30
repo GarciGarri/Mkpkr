@@ -43,7 +43,11 @@ function geom(){
   walls.forEach((w,i)=>{const p=walls[(i-1+n)%n];const cr=p.u.x*w.u.y-p.u.y*w.u.x;w.convexStart=(w.flip?-cr:cr)>0.2;});
   walls.forEach((w,i)=>{w.convexEnd=walls[(i+1)%n].convexStart;});
   const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y);
-  G={pts,walls,n,minx:Math.min(...xs),maxx:Math.max(...xs),miny:Math.min(...ys),maxy:Math.max(...ys),area:polyArea(pts),perim:walls.reduce((s,w)=>s+(w.open?0:w.len),0)};
+  // Islas y penínsulas: tramos exentos con la misma forma que una pared (a, u, n, len); el frente mira hacia n.
+  const isl=(S.islands||[]).map((o,k)=>{const r=o.ang*Math.PI/180,u={x:Math.cos(r),y:Math.sin(r)},sd=o.side<0?-1:1;
+    return {i:100+k,isl:o,a:{x:o.x,y:o.y},b:{x:o.x+u.x*o.len,y:o.y+u.y*o.len},len:o.len,u,n:{x:-u.y*sd,y:u.x*sd},flip:sd<0,ang:Math.atan2(u.y,u.x),open:false,real:true,residual:0,convexStart:false,convexEnd:false};});
+  const runs=walls.slice();for(const w of isl)runs[w.i]=w;
+  G={pts,walls,isl,runs,n,minx:Math.min(...xs),maxx:Math.max(...xs),miny:Math.min(...ys),maxy:Math.max(...ys),area:polyArea(pts),perim:walls.reduce((s,w)=>s+(w.open?0:w.len),0)};
   return G;
 }
 const at=(w,x,d=0)=>({x:w.a.x+w.u.x*x+w.n.x*d,y:w.a.y+w.u.y*x+w.n.y*d});
@@ -63,10 +67,22 @@ function overlapPen(p,q){
   }
   return min;
 }
+// Vuelo de la encimera por detrás de una isla (barra) y cuerpo completo de la isla en planta.
+const ISL_BACK=25;
+const islBody=w=>rectOf(w,0,w.len,-ISL_BACK,62);
+// Una península está unida a una pared: nace en su cara y sale perpendicular. Devuelve {w, x0, dir} o null.
+function islAttach(R){
+  if(R.isl.kind!=='peninsula')return null;
+  for(const w of G.walls){if(w.open)continue;const q=toWall(w,R.a);if(Math.abs(q.y)>3||q.x<-1||q.x>w.len+1)continue;
+    if(R.u.x*w.n.x+R.u.y*w.n.y<0.98)continue;return {w,x0:q.x,dir:(R.n.x*w.u.x+R.n.y*w.u.y)<0?-1:1};}
+  return null;
+}
+// ¿Queda el rectángulo dentro de la estancia? Se muestrean sus lados.
+function inRoom(poly){for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];for(const t of [0,.25,.5,.75])if(!pip({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t},G.pts))return false;}return true;}
 function fixRefs(){
   geom();const n=G.n;
   S.openings.forEach(o=>{if(o.wall>=n)o.wall=0;});S.services.forEach(o=>{if(o.wall>=n)o.wall=0;});
-  S.modules=S.modules.filter(m=>m.wall<n);
-  S.design.walls=S.design.walls.filter(i=>i<n&&!G.walls[i].open);
+  S.modules=S.modules.filter(m=>m.wall<n||G.runs[m.wall]);
+  S.design.walls=S.design.walls.filter(i=>i<n&&!G.runs[i].open);
   if(!S.design.walls.length){const first=G.walls.find(w=>!w.open);S.design.walls=first?[first.i]:[];}
 }

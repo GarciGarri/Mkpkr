@@ -190,12 +190,14 @@
             <label class="f">Placa<select id="d-hobW"><option value="60">60 cm</option><option value="90">90 cm</option></select></label>
             <label class="f">Horno<select id="d-oven"><option value="bajo">Bajo la placa</option><option value="col">En columna</option></select></label>
             <label class="f">Gama de mobiliario<select id="d-gama"><option value="basica">Básica</option><option value="media">Media</option><option value="alta">Alta</option></select></label>
+            <label class="f">Isla o península<select id="d-island"><option value="none">Sin isla</option><option value="isla">Isla</option><option value="peninsula">Península</option></select></label>
           </div>
           <div class="row">
             <label class="chk"><input type="checkbox" id="d-fridge"> Columna frigorífico integrable</label>
             <label class="chk"><input type="checkbox" id="d-dw"> Lavavajillas</label>
             <label class="chk"><input type="checkbox" id="d-uppers"> Muebles altos</label>
           </div>
+          <div class="row" id="isl-row" hidden><label class="f" style="max-width:130px">Largo (cm)<input id="isl-len" type="number" step="10" min="60" max="400"></label><button class="btn sm" id="isl-rot">Girar 90°</button><button class="btn sm" id="isl-auto">Recolocar sola</button><span class="muted small" id="isl-note"></span></div>
           <div class="row"><button class="btn primary" id="d-auto">Recalcular distribución</button><button class="btn" id="d-unlock">Desbloquear todos</button><span class="muted small" id="lock-note"></span></div>
         </div>
         <div class="panel">

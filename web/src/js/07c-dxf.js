@@ -10,11 +10,12 @@ function dxf(){
   for(const w of g.walls) line(w.open?'ABIERTO':'MUROS',w.a,w.b);
   // contorno exterior
   const offs=g.walls.map(w=>({p:at(w,0,-T),u:w.u}));const outer=offs.map((o,i)=>{const p=offs[(i-1+offs.length)%offs.length];const det=p.u.x*o.u.y-p.u.y*o.u.x;if(Math.abs(det)<1e-6)return o.p;const t=((o.p.x-p.p.x)*o.u.y-(o.p.y-p.p.y)*o.u.x)/det;return {x:p.p.x+p.u.x*t,y:p.p.y+p.u.y*t};});
-  for(let i=0;i<outer.length;i++) if(!g.walls[i].open) line('MUROS',outer[i],outer[(i+1)%outer.length]);
-  for(const op of S.openings){const w=g.walls[op.wall];if(!w)continue;line('HUECOS',at(w,op.x),at(w,op.x,-T));line('HUECOS',at(w,op.x+op.w),at(w,op.x+op.w,-T));if(op.type==='puerta'){const c=at(w,op.x),lf=at(w,op.x,op.w),p1=at(w,op.x+op.w);line('HUECOS',c,lf);let a0=ang(c,lf),a1=ang(c,p1);if((a1-a0+360)%360>180)[a0,a1]=[a1,a0];arc('HUECOS',c,op.w,a0,a1);}text('HUECOS',at(w,op.x+op.w/2,-T-8),5,`${OPEN_T[op.type]} ${op.w}x${op.h}`,0);}
-  for(const m of S.modules){const w=g.walls[m.wall];if(!w||m.type==='hueco')continue;const dep=m.level==='high'?35:60;const layer=m.level==='high'?'MUEBLES_ALTOS':(m.level==='col'?'COLUMNAS':'MUEBLES_BAJOS');
+  for(let i=0;i<outer.length;i++) if(!g.runs[i].open) line('MUROS',outer[i],outer[(i+1)%outer.length]);
+  for(const op of S.openings){const w=g.runs[op.wall];if(!w)continue;line('HUECOS',at(w,op.x),at(w,op.x,-T));line('HUECOS',at(w,op.x+op.w),at(w,op.x+op.w,-T));if(op.type==='puerta'){const c=at(w,op.x),lf=at(w,op.x,op.w),p1=at(w,op.x+op.w);line('HUECOS',c,lf);let a0=ang(c,lf),a1=ang(c,p1);if((a1-a0+360)%360>180)[a0,a1]=[a1,a0];arc('HUECOS',c,op.w,a0,a1);}text('HUECOS',at(w,op.x+op.w/2,-T-8),5,`${OPEN_T[op.type]} ${op.w}x${op.h}`,0);}
+  for(const m of S.modules){const w=g.runs[m.wall];if(!w||m.type==='hueco')continue;const dep=m.level==='high'?35:60;const layer=m.level==='high'?'MUEBLES_ALTOS':(m.level==='col'?'COLUMNAS':'MUEBLES_BAJOS');
     poly(layer,[at(w,m.x),at(w,m.x+m.w),at(w,m.x+m.w,dep),at(w,m.x,dep)]);
     if(m.level!=='high')text('TEXTOS',at(w,m.x+m.w/2,dep/2),4,`${TYPES[m.type].k} ${m.w}`,-w.ang*180/Math.PI);}
+  for(const R of g.isl){poly('MUEBLES_BAJOS',islBody(R));text('TEXTOS',at(R,R.len/2,-ISL_BACK/2),4,`${L(R.i)} ${fmt(R.len)}`,-R.ang*180/Math.PI);}
   for(const w of g.walls)text('COTAS',at(w,w.len/2,-T-30),8,`${L(w.i)} ${fmt(w.len)}`,-w.ang*180/Math.PI);
   const layers=['MUROS','HUECOS','MUEBLES_BAJOS','MUEBLES_ALTOS','COLUMNAS','TEXTOS','COTAS','ABIERTO'];
   const head=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$INSUNITS','70','4','0','ENDSEC','0','SECTION','2','TABLES','0','TABLE','2','LAYER','70',String(layers.length)];
