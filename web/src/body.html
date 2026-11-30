@@ -198,7 +198,12 @@
             <label class="chk"><input type="checkbox" id="d-uppers"> Muebles altos</label>
           </div>
           <div class="row" id="isl-row" hidden><label class="f" style="max-width:130px">Largo (cm)<input id="isl-len" type="number" step="10" min="60" max="400"></label><button class="btn sm" id="isl-rot">Girar 90°</button><button class="btn sm" id="isl-auto">Recolocar sola</button><span class="muted small" id="isl-note"></span></div>
-          <div class="row"><button class="btn primary" id="d-auto">Recalcular distribución</button><button class="btn" id="d-unlock">Desbloquear todos</button><span class="muted small" id="lock-note"></span></div>
+          <div class="row"><button class="btn primary" id="d-auto">Recalcular distribución</button><button class="btn" id="d-alts">Ver 3 alternativas</button><button class="btn" id="d-unlock">Desbloquear todos</button><span class="muted small" id="lock-note"></span></div>
+        </div>
+        <div class="panel" id="alts-panel">
+          <div class="panel-head"><h2>Alternativas</h2></div>
+          <p class="hint">«Ver 3 alternativas» prueba otras combinaciones de paredes, con y sin isla o península, y te enseña las tres mejores con su precio. Parten de cero: no respetan los módulos bloqueados. Nada cambia hasta que pulses «Usar esta».</p>
+          <div class="alts" id="alts" hidden></div>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Comprobaciones</h2><label class="chk small"><input type="checkbox" id="chk-all"> Ver también lo correcto</label></div>
