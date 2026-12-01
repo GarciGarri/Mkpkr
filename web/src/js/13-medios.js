@@ -7,6 +7,9 @@ dropMedia.addEventListener('drop',e=>loadMedia([...e.dataTransfer.files]));
 $('#f-media').addEventListener('change',e=>{loadMedia([...e.target.files]);e.target.value='';});
 const video=$('#video');
 
+// Mediciones sobre foto: solo segmentos con coordenadas y cm numéricos (los datos pueden venir de una copia restaurada).
+const okSeg=m=>m&&typeof m==='object'&&m.a&&m.b&&[m.a.x,m.a.y,m.b.x,m.b.y,m.cm].every(Number.isFinite)?{a:{x:m.a.x,y:m.a.y},b:{x:m.b.x,y:m.b.y},cm:m.cm}:null;
+const okMeas=v=>Array.isArray(v)?v.map(okSeg).filter(Boolean).slice(0,60):[];
 /* ---- fotos guardadas con el proyecto (IndexedDB de este navegador) ---- */
 const media={
   db:null, warned:false, t:0,
@@ -20,7 +23,7 @@ const media={
     const db=await this.open();
     if(db){const id=S.id;const list=await new Promise(res=>{try{const q=db.transaction('fotos').objectStore('fotos').get(id);q.onsuccess=()=>res(Array.isArray(q.result)?q.result:[]);q.onerror=()=>res([]);}catch(e){res([]);}});
       if(id!==S.id) return;
-      for(const r of list){if(!(r&&r.blob instanceof Blob))continue;try{const url=URL.createObjectURL(r.blob);const img=await loadImg(url);frames.push({id:r.id||uid(),blob:r.blob,url,img,label:str(r.label,40),sel:r.sel!==false,meas:Array.isArray(r.meas)?r.meas:[],ref:r.ref||null});}catch(e){}}
+      for(const r of list){if(!(r&&r.blob instanceof Blob))continue;try{const url=URL.createObjectURL(r.blob);const img=await loadImg(url);frames.push({id:r.id||uid(),blob:r.blob,url,img,label:str(r.label,40),sel:r.sel!==false,meas:okMeas(r.meas),ref:okSeg(r.ref)});}catch(e){}}
     }
     if(frames.length)curFrame=0;
     renderThumbs();if(curFrame>=0)selectFrame(0);

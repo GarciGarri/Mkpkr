@@ -9,7 +9,7 @@
   },
   "devDependencies": {
     "axe-core": "4.10.2",
-    "jspdf": "2.5.1",
+    "jspdf": "^4.2.1",
     "jszip": "3.10.1",
     "playwright": "1.63.0",
     "three": "0.128.0"

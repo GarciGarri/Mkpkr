@@ -29,7 +29,7 @@ async function restoreBackup(file){
     if(!store.set(K_PROJ(s.id),s))throw new Error('El almacenamiento del navegador está lleno: no se han podido restaurar todos los proyectos.');
     idx=idx.filter(p=>p.id!==s.id);idx.push(indexEntry(s,totals.get(s.id)));n++;
     const fl=data.fotos&&Array.isArray(data.fotos[s.id])?data.fotos[s.id]:[];
-    if(db&&fl.length){const rows=[];for(const f of fl.slice(0,60)){const zf=f&&typeof f.file==='string'&&z.file(f.file);if(!zf)continue;const blob=new Blob([await zf.async('arraybuffer')],{type:/^image\/(png|jpeg)$/.test(f.type)?f.type:'image/jpeg'});rows.push({id:okId(f.id),label:str(f.label,40),blob,sel:f.sel!==false,meas:Array.isArray(f.meas)?f.meas:[],ref:f.ref||null});}
+    if(db&&fl.length){const rows=[];for(const f of fl.slice(0,60)){const zf=f&&typeof f.file==='string'&&z.file(f.file);if(!zf)continue;const blob=new Blob([await zf.async('arraybuffer')],{type:/^image\/(png|jpeg)$/.test(f.type)?f.type:'image/jpeg'});rows.push({id:okId(f.id),label:str(f.label,40),blob,sel:f.sel!==false,meas:okMeas(f.meas),ref:okSeg(f.ref)});}
       await new Promise(res=>{try{const tx=db.transaction('fotos','readwrite');tx.objectStore('fotos').put(rows,s.id);tx.oncomplete=res;tx.onerror=res;}catch(e){res();}});}
   }
   idx.sort((a,b)=>(b.updated||0)-(a.updated||0));store.set(K_INDEX,idx);

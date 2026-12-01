@@ -26,7 +26,7 @@ enum APIKeyStore {
         guard !k.isEmpty else { return }
         var add = base
         add[kSecValueData as String] = Data(k.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)
     }
 }
